@@ -9,6 +9,8 @@
 | 경로 | 내용 |
 | --- | --- |
 | `index.html` | 홈페이지 본문 (3D 라인 애니메이션, 수행 실적 3D 뷰어, 설계 영상 재생기 포함) |
+| `en/index.html` | 영문 페이지 https://suseongsystems.com/en/ — `tools/make_en.py`가 `index.html`에서 만듭니다 |
+| `tools/make_en.py` | 한국어 문장을 영어로 바꿔 `en/index.html`을 만드는 스크립트 (번역표 포함) |
 | `vid/` | 설계 영상(MP4, 1280×720, 소리 없음)과 포스터·목록 썸네일(WebP) |
 | `img/` | 제작·셋업 현장 사진(WebP). `shop-NN.webp`(크게 보기용, 가로 1400px)과 `shop-NN-s.webp`(목록용, 가로 700px) |
 | `fonts/` | Pretendard 서브셋 (SIL OFL, 회사 디자인 시스템) |
@@ -36,6 +38,14 @@
 - 사진 파일의 위치 정보(EXIF GPS)를 지운 뒤 올립니다.
 - 사진을 더하거나 바꾸면 `index.html`의 `.shots` 목록(파일 이름, 설명 `data-cap`, `alt`)도 함께 고칩니다.
 
+## 영문 페이지 (en/)
+
+해외 고객용 페이지입니다. 디자인·사진·영상·3D는 한국어 페이지와 같은 파일을 쓰고, 글만 영어로 바꿉니다.
+
+- 한국어 페이지(`index.html`)를 고친 뒤 `python3 tools/make_en.py`를 실행하면 `en/index.html`이 다시 만들어집니다. 바뀐 한국어 문장이 번역표에 없으면 스크립트가 `NOT FOUND`로 멈추니, 번역표에 그 문장을 더하고 다시 실행합니다.
+- 영문 페이지에만 있는 것: 영문 워드마크 로고(`#ss-logo-en`), '주요 고객사' 자리의 진출 지역(Where we work), 문의 자료 목록의 'Plant location', 구글 지도 링크
+- 두 페이지는 `hreflang`으로 서로 연결되어 있고, 머리말 메뉴의 `EN` / `KO`로 오갑니다.
+
 ## 도메인 연결 (가비아 DNS)
 
 - `@` A 레코드 4개: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`
@@ -46,4 +56,5 @@
 ## 검색엔진 등록
 
 - `index.html`의 `<head>` 안에 네이버 서치어드바이저 소유확인 태그(`<meta name="naver-site-verification" …>`)가 들어 있습니다. 지우면 소유확인이 풀리므로, `index.html`을 새로 만들 때도 이 줄은 그대로 둡니다.
-- 사이트맵: https://suseongsystems.com/sitemap.xml — 내용을 크게 바꾸면 `lastmod` 날짜도 고칩니다.
+- 사이트맵: https://suseongsystems.com/sitemap.xml — 한국어·영문 두 주소가 들어 있습니다. 내용을 크게 바꾸면 `lastmod` 날짜도 고칩니다.
+- 해외 검색용으로 구글 서치콘솔과 빙 웹마스터도구에도 사이트맵을 제출합니다. 영문 페이지에는 네이버 소유확인 태그를 넣지 않습니다.
