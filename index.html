@@ -344,6 +344,48 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
 .logos .mask{color:var(--ink-muted);font-weight:600;letter-spacing:.06em}
 .note{margin-top:12px;font-size:.8125rem;color:var(--ink-muted)}
 
+/* ---------- shop floor (dark band): real photos of a line being set up, the only real-equipment photos on the page.
+   One lead photo and five smaller ones: 3 columns from 1024px (the lead takes two columns and two rows), 2 columns from 640px
+   (the lead runs full width), and on phones a row you swipe sideways. A photo opens larger in a dialog; without JS the link opens the file. ---------- */
+.shop{background:var(--d-surface);color:var(--d-ink)}
+.shop h2{color:var(--d-ink)}
+.shots{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.shot{min-width:0}
+.shot figure{margin:0;display:grid;gap:10px;height:100%;grid-template-rows:auto auto}
+.shot-btn{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;background:var(--d-raised);border:1px solid var(--d-line);border-radius:6px;cursor:zoom-in}
+.shot-btn img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .5s ease}
+.shot-btn:hover img{transform:scale(1.03)}
+.shot-btn:focus-visible{outline-offset:3px}
+.shot figcaption{display:flex;gap:10px;align-items:baseline;font-size:.875rem;line-height:1.5;color:var(--d-ink-muted)}
+.shot figcaption b{flex:none;font-family:var(--font-mono);font-size:.75rem;font-weight:500;color:var(--d-brand)}
+.shop-note{margin-top:28px;color:var(--d-ink-muted)}
+@media (max-width:639px){
+  .shots{grid-auto-flow:column;grid-auto-columns:86%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;margin-inline:-20px;padding:0 20px 12px;scroll-padding-inline:20px;scrollbar-width:thin}
+  .shot{scroll-snap-align:start}
+}
+@media (min-width:640px){
+  .shots{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 20px}
+  .shot.lead{grid-column:1/-1}
+  .shot.lead .shot-btn{aspect-ratio:16/9}
+}
+@media (min-width:640px) and (max-width:1023px){.shot:last-child{grid-column:1/-1}.shot:last-child .shot-btn{aspect-ratio:16/9}}
+@media (min-width:1024px){
+  .shots{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shot.lead{grid-column:span 2;grid-row:span 2}
+  .shot.lead figure{grid-template-rows:minmax(0,1fr) auto}
+  .shot.lead .shot-btn{aspect-ratio:auto;height:100%;min-height:0}
+}
+.shot-dlg{width:min(1400px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 24px);padding:0;color:var(--d-ink);background:var(--d-surface);border:1px solid var(--d-line);border-radius:8px;overflow:hidden}
+.shot-dlg::backdrop{background:rgba(5,10,16,.86)}
+.shot-dlg figure{margin:0;display:grid}
+.shot-dlg img{display:block;width:100%;height:auto;max-height:calc(100vh - 96px);object-fit:contain;background:#05090d}
+.dlg-bar{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;border-top:1px solid var(--d-line)}
+.dlg-cap{flex:1;min-width:0;font-size:.9375rem;line-height:1.5}
+.dlg-bar button{display:grid;place-items:center;flex:none;width:40px;height:40px;padding:0;color:var(--d-ink);background:transparent;border:1px solid var(--d-line-strong);border-radius:4px;cursor:pointer;transition:border-color .15s,background-color .15s}
+.dlg-bar button:hover{border-color:var(--d-ink);background:rgba(255,255,255,.06)}
+.dlg-bar svg{width:16px;height:16px}
+@media (prefers-reduced-motion:reduce){.shot-btn img{transition:none}.shot-btn:hover img{transform:none}}
+
 /* ---------- videos (dark band): one player for the concept films, the film list beside it (under it on narrow screens).
    From 1100px the list stands beside the player: its rows are kept low and share the player's height, so six films end level with it
    (below 1280px the row drops its number line to stay that low). Narrower, the list goes under the player, two films to a row (one on phones).
@@ -522,6 +564,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#business">사업분야</a>
       <a href="#process">일하는 방식</a>
       <a href="#references">수행 실적</a>
+      <a href="#shopfloor">현장 사진</a>
       <a href="#videos">설계 영상</a>
       <a href="#company">오시는 길</a>
       <a href="#contact">견적·기술 문의</a>
@@ -859,6 +902,36 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     </div>
   </section>
 
+  <section class="band shop dark" id="shopfloor" aria-labelledby="shop-h">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="eyebrow">SHOP FLOOR</p>
+        <h2 id="shop-h">제작·셋업 현장</h2>
+        <p class="sec-lead">3D 예시가 아니라 실제 설비 사진입니다. 수성시스템스가 참여한 조립라인을 셋업하는 현장입니다.</p>
+      </div>
+      <ul class="shots">
+        <li class="shot lead"><figure><a class="shot-btn" href="img/shop-01.webp" data-cap="조립라인 전경 · 공정 셀마다 안전 펜스와 조작반"><img src="img/shop-01.webp" srcset="img/shop-01-s.webp 700w, img/shop-01.webp 1400w" sizes="(min-width:1024px) 800px, (min-width:640px) 92vw, 86vw" width="1400" height="1050" alt="넓은 공장 안에 알루미늄 프레임과 투명 펜스로 둘러싼 조립 설비 셀들이 한 줄로 길게 이어진 모습" loading="lazy" decoding="async"></a><figcaption><b>01</b><span>조립라인 전경 · 공정 셀마다 안전 펜스와 조작반</span></figcaption></figure></li>
+        <li class="shot"><figure><a class="shot-btn" href="img/shop-02.webp" data-cap="체결 공정 · 너트런너 컨트롤러와 작업 모니터, 조작반"><img src="img/shop-02.webp" srcset="img/shop-02-s.webp 700w, img/shop-02.webp 1400w" sizes="(min-width:1024px) 400px, (min-width:640px) 46vw, 86vw" width="1400" height="1050" alt="팔레트 컨베이어 위 체결 공정. 위쪽에 너트런너 컨트롤러가 걸려 있고 왼쪽에 작업 모니터, 오른쪽에 조작반이 있다" loading="lazy" decoding="async"></a><figcaption><b>02</b><span>체결 공정 · 너트런너 컨트롤러와 작업 모니터, 조작반</span></figcaption></figure></li>
+        <li class="shot"><figure><a class="shot-btn" href="img/shop-03.webp" data-cap="셋업 작업 · 팔레트 순환 컨베이어와 로봇 셀"><img src="img/shop-03.webp" srcset="img/shop-03-s.webp 700w, img/shop-03.webp 1100w" sizes="(min-width:1024px) 400px, (min-width:640px) 46vw, 86vw" width="1100" height="825" alt="작업자가 팔레트 순환 컨베이어 옆에서 설비를 조정하고 있고, 오른쪽에 로봇 셀이 있다" loading="lazy" decoding="async"></a><figcaption><b>03</b><span>셋업 작업 · 팔레트 순환 컨베이어와 로봇 셀</span></figcaption></figure></li>
+        <li class="shot"><figure><a class="shot-btn" href="img/shop-04.webp" data-cap="이송 공정 · 직교 로봇과 안전 라이트 커튼"><img src="img/shop-04.webp" srcset="img/shop-04-s.webp 700w, img/shop-04.webp 1400w" sizes="(min-width:1024px) 400px, (min-width:640px) 46vw, 86vw" width="1400" height="1050" alt="투명 펜스로 둘러싼 셀 안에 직교 로봇 축이 설치되어 있고 입구에 노란 라이트 커튼이 있다" loading="lazy" decoding="async"></a><figcaption><b>04</b><span>이송 공정 · 직교 로봇과 안전 라이트 커튼</span></figcaption></figure></li>
+        <li class="shot"><figure><a class="shot-btn" href="img/shop-05.webp" data-cap="팔레트 컨베이어 · 지그 플레이트와 체결 컨트롤러"><img src="img/shop-05.webp" srcset="img/shop-05-s.webp 700w, img/shop-05.webp 1400w" sizes="(min-width:1024px) 400px, (min-width:640px) 46vw, 86vw" width="1400" height="1050" alt="알루미늄 팔레트 컨베이어 위에 지그 플레이트가 놓여 있고 위쪽에 체결 컨트롤러가 걸려 있다" loading="lazy" decoding="async"></a><figcaption><b>05</b><span>팔레트 컨베이어 · 지그 플레이트와 체결 컨트롤러</span></figcaption></figure></li>
+        <li class="shot"><figure><a class="shot-btn" href="img/shop-06.webp" data-cap="라인 측면 · 직교 로봇 유닛과 반송 대차"><img src="img/shop-06.webp" srcset="img/shop-06-s.webp 700w, img/shop-06.webp 1400w" sizes="(min-width:1024px) 400px, (min-width:640px) 46vw, 86vw" width="1400" height="1050" alt="공장 안쪽으로 길게 이어진 조립라인 측면. 앞쪽 셀에 직교 로봇 유닛이 있고 통로에 반송 대차가 서 있다" loading="lazy" decoding="async"></a><figcaption><b>06</b><span>라인 측면 · 직교 로봇 유닛과 반송 대차</span></figcaption></figure></li>
+      </ul>
+      <p class="note shop-note">고객사명·제품·설치 장소는 싣지 않습니다 · 사진을 누르면 크게 볼 수 있습니다</p>
+    </div>
+    <dialog class="shot-dlg" id="shot-dlg" aria-label="현장 사진 크게 보기">
+      <figure>
+        <img src="data:," alt="">
+        <figcaption class="dlg-bar">
+          <span class="dlg-cap" aria-live="polite"></span>
+          <button type="button" data-go="prev" aria-label="이전 사진"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" data-go="next" aria-label="다음 사진"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" data-go="close" aria-label="닫기" autofocus><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        </figcaption>
+      </figure>
+    </dialog>
+  </section>
+
   <section class="band" id="clients" aria-labelledby="clients-h">
     <div class="wrap clients-grid">
       <div>
@@ -991,7 +1064,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="foot-top">
       <a class="brand" href="#top" aria-label="수성시스템스 처음으로"><svg class="logo logo-white" viewBox="0 0 5776 568" aria-hidden="true" focusable="false"><use href="#ss-logo"/></svg></a>
       <nav class="foot-nav" aria-label="하단 메뉴">
-        <a href="#about">회사소개</a><a href="#business">사업분야</a><a href="#process">일하는 방식</a><a href="#references">수행 실적</a><a href="#videos">설계 영상</a><a href="#company">오시는 길</a><a href="#contact">견적 문의</a>
+        <a href="#about">회사소개</a><a href="#business">사업분야</a><a href="#process">일하는 방식</a><a href="#references">수행 실적</a><a href="#shopfloor">현장 사진</a><a href="#videos">설계 영상</a><a href="#company">오시는 길</a><a href="#contact">견적 문의</a>
       </nav>
     </div>
     <dl class="tblock">
@@ -1001,8 +1074,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <div><dt>대표번호</dt><dd class="mono">010-6268-7881</dd></div>
       <div class="w2"><dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd></div>
       <div class="w2"><dt>이메일</dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
-      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001 · 06</dd></div>
-      <div class="w2"><dt>DATE</dt><dd class="mono">2026.11.25</dd></div>
+      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001 · 07</dd></div>
+      <div class="w2"><dt>DATE</dt><dd class="mono">2026.11.29</dd></div>
     </dl>
     <p class="copyright">© 2026 Suseong Systems Co., Ltd. All rights reserved.</p>
   </div>
@@ -1022,6 +1095,32 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     };
     menuBtn.addEventListener('click', () => setOpen(mnav.hidden));
     mnav.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
+  }
+  /* shop-floor photos: open one larger in a dialog, step with the buttons or the arrow keys (without dialog support the link opens the file) */
+  const shots = [...document.querySelectorAll('.shot-btn')];
+  const dlg = document.getElementById('shot-dlg');
+  if (shots.length && dlg && typeof dlg.showModal === 'function') {
+    const big = dlg.querySelector('img');
+    const cap = dlg.querySelector('.dlg-cap');
+    let cur = 0;
+    const show = (i) => {
+      cur = (i + shots.length) % shots.length;
+      const a = shots[cur];
+      big.src = a.getAttribute('href');
+      big.alt = a.querySelector('img').alt;
+      cap.textContent = String(cur + 1).padStart(2, '0') + '  ' + a.dataset.cap;
+    };
+    shots.forEach((a, i) => a.addEventListener('click', (e) => { e.preventDefault(); show(i); dlg.showModal(); }));
+    dlg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-go]');
+      if (b) { if (b.dataset.go === 'close') dlg.close(); else show(cur + (b.dataset.go === 'next' ? 1 : -1)); return; }
+      if (e.target === dlg) dlg.close();
+    });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); show(cur + 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); show(cur - 1); }
+    });
+    dlg.addEventListener('close', () => { shots[cur].focus({ preventScroll: true }); });
   }
   /* copy buttons: clipboard first, text selection as fallback */
   document.addEventListener('click', (e) => {
