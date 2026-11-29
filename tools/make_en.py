@@ -94,8 +94,8 @@ rep('      <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>\n  
 rep('<span class="menu-label">메뉴</span>', '<span class="menu-label">Menu</span>')
 
 # ---------- hero ----------
-rep('<span class="l1">도면 첫 장부터</span><span class="l2">시운전까지.</span>',
-    '<span class="l1">From drawing</span><span class="l2">to commissioning.</span>')
+rep('<span class="l1">도면 첫 장부터</span> <span class="l2">시운전까지.</span>',
+    '<span class="l1">From drawing</span> <span class="l2">to commissioning.</span>')
 rep('수성시스템스는 자동차·이차전지·소재 공장의 조립, 반송, 가공 설비를 설계하고 대구 공장에서 제작해 고객 현장에 설치합니다. 가동 중인 라인의 개조와 증설도 맡습니다.',
     'Suseong Systems designs assembly, conveying and machining equipment for automotive, battery and materials plants, builds it in our factory in Daegu, Korea, and installs it at your site. We also modify and expand lines that are already running.')
 rep('<a class="btn btn-primary" href="#contact">견적·기술 문의<svg', '<a class="btn btn-primary" href="#contact">Request a quote<svg')
