@@ -33,7 +33,7 @@ rep('<title>수성시스템스 | 공장자동화 설비 설계·제작·설치</
 rep('content="주식회사 수성시스템스 — 자동차·이차전지·소재 공장의 조립·반송·가공 자동화 설비를 설계하고, 대구 공장에서 제작해 현장에 설치합니다. 대구 달서구 본사·공장."',
     'content="Suseong Systems Co., Ltd. designs assembly, conveying and machining automation equipment for automotive, battery and materials plants, builds it in its factory in Daegu, Korea, and installs it on site in Korea and abroad."')
 rep('<link rel="canonical" href="https://suseongsystems.com/">', '<link rel="canonical" href="https://suseongsystems.com/en/">')
-s = re.sub(r'<meta name="naver-site-verification"[^>]*>\n', '', s)
+s = re.sub(r'<meta name="(?:naver|google)-site-verification"[^>]*>\n', '', s)
 rep('<meta property="og:site_name" content="수성시스템스">', '<meta property="og:site_name" content="Suseong Systems">')
 rep('<meta property="og:locale" content="ko_KR">', '<meta property="og:locale" content="en_US">\n<meta property="og:locale:alternate" content="ko_KR">')
 rep('<meta property="og:title" content="수성시스템스 — 도면 첫 장부터 시운전까지">',

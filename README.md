@@ -57,4 +57,4 @@
 
 - `index.html`의 `<head>` 안에 네이버 서치어드바이저 소유확인 태그(`<meta name="naver-site-verification" …>`)가 들어 있습니다. 지우면 소유확인이 풀리므로, `index.html`을 새로 만들 때도 이 줄은 그대로 둡니다.
 - 사이트맵: https://suseongsystems.com/sitemap.xml — 한국어·영문 두 주소가 들어 있습니다. 내용을 크게 바꾸면 `lastmod` 날짜도 고칩니다.
-- 해외 검색용으로 구글 서치콘솔과 빙 웹마스터도구에도 사이트맵을 제출합니다. 영문 페이지에는 네이버 소유확인 태그를 넣지 않습니다.
+- 해외 검색용으로 구글 서치콘솔과 빙 웹마스터도구에도 사이트맵을 제출합니다. 구글 서치콘솔 소유확인 태그(`<meta name="google-site-verification" …>`)도 `index.html`의 `<head>`에 있으니 지우지 않습니다. 영문 페이지에는 네이버·구글 소유확인 태그를 넣지 않습니다(`tools/make_en.py`가 빼 줍니다).
