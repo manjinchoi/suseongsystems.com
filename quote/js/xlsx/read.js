@@ -1,0 +1,661 @@
+// Reads an .xlsx file into plain values: for every worksheet its cells (value, formula text, number format), its
+// merges and its pictures. Nothing is calculated — a formula comes back as text next to the result the file cached.
+// Whatever is wrong with a file ends in an XlsxError with a Korean message; no other error leaves this module.
+import { unzipSync, strFromU8 } from '../vendor/fflate.js';
+import { toDateSerial } from '../core/num.js';
+import { XlsxError, parseXml, scanXml } from './xml.js';
+
+export { XlsxError };
+
+/**
+ * @typedef {{ v: string|number|boolean|null, f: string|null, sharedFormula: boolean, fmtCode: string, isDate: boolean }} RawCell
+ * @typedef {{ name: string, hidden: boolean, cells: Map<string, RawCell>, maxRow: number, maxCol: number,
+ *             merges: { r1: number, c1: number, r2: number, c2: number }[] }} RawSheet
+ * @typedef {{ sheet: string, name: string, mime: string, bytes: Uint8Array, r: number, c: number }} RawImage
+ * @typedef {{ application: string, date1904: boolean, sheets: RawSheet[], images: RawImage[] }} RawWorkbook
+ */
+
+const MAX_ROWS = 1_048_576;      // the sheet grid: rows 1..1048576, columns A..XFD
+const MAX_COLS = 16_384;
+const MAX_ENTRIES = 65_535;      // what a classic zip directory can list; a workbook has a few dozen entries
+const DATE_1904_SHIFT = 1462;    // days between day 0 of the 1900 and of the 1904 date system
+const SECONDS_PER_DAY = 86_400;
+
+// Number formats that have an id but no text in the file (ECMA-376 Part 1, 18.8.30). Ids that mean something else in
+// every language (5-8, 27-36, 41-44, 50-58) are listed as Korean Excel shows them; 14 and 22 as Excel displays them.
+const BUILTIN_FORMATS = Object.freeze({
+  0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00',
+  5: '"₩"#,##0;\\-"₩"#,##0', 6: '"₩"#,##0;[Red]\\-"₩"#,##0',
+  7: '"₩"#,##0.00;\\-"₩"#,##0.00', 8: '"₩"#,##0.00;[Red]\\-"₩"#,##0.00',
+  9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??',
+  14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM',
+  20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yyyy h:mm',
+  27: 'yyyy"年" mm"月" dd"日"', 28: 'mm-dd', 29: 'mm-dd', 30: 'mm-dd-yy', 31: 'yyyy"년" mm"월" dd"일"',
+  32: 'h"시" mm"분"', 33: 'h"시" mm"분" ss"초"', 34: 'yyyy-mm-dd', 35: 'yyyy-mm-dd', 36: 'yyyy"年" mm"月" dd"日"',
+  37: '#,##0_);(#,##0)', 38: '#,##0_);[Red](#,##0)', 39: '#,##0.00_);(#,##0.00)', 40: '#,##0.00_);[Red](#,##0.00)',
+  41: '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-', 42: '_-"₩"* #,##0_-;\\-"₩"* #,##0_-;_-"₩"* "-"_-;_-@_-',
+  43: '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-',
+  44: '_-"₩"* #,##0.00_-;\\-"₩"* #,##0.00_-;_-"₩"* "-"??_-;_-@_-',
+  45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@',
+  50: 'yyyy"年" mm"月" dd"日"', 51: 'mm-dd', 52: 'yyyy-mm-dd', 53: 'yyyy-mm-dd', 54: 'mm-dd', 55: 'yyyy-mm-dd',
+  56: 'yyyy-mm-dd', 57: 'yyyy"年" mm"月" dd"日"', 58: 'mm-dd',
+});
+const GENERAL = Object.freeze({ code: 'General', isDate: false });
+
+const IMAGE_TYPES = new Map([
+  ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'], ['bmp', 'image/bmp'],
+  ['webp', 'image/webp'], ['svg', 'image/svg+xml'], ['tif', 'image/tiff'], ['tiff', 'image/tiff'],
+  ['emf', 'image/x-emf'], ['wmf', 'image/x-wmf'],
+]);
+
+// Written so that no text has two ways to match: a long run of digits with junk after it is refused in one pass.
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const INDEX = /^\d{1,9}$/;
+const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?)?(?:Z|[+-]\d{2}:\d{2})?$/;
+const X_ESCAPE = /_x([0-9A-Fa-f]{4})_/g;
+// What a number format shows literally: "quoted text", [colour / condition / locale], \x, _x (a gap as wide as x), *x (fill).
+const FORMAT_LITERALS = /"[^"]*"?|\[[^\]]*\]?|\\.|_.|\*./g;
+const DATE_LETTER = /(?:^|[^0#])[ymd](?![0#])/i;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The zip package
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Part names compare the way Office compares them: any case, either slash, no leading slash, %-escapes decoded. */
+function partKey(name) {
+  let key = String(name).replace(/\\/g, '/').replace(/^\/+/, '');
+  if (key.includes('%')) {
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // not a percent escape after all: the name stays as it is
+    }
+  }
+  return key.toLowerCase();
+}
+
+/** Unpacks the entries the filter accepts. The filter sees every entry of the zip directory before it is unpacked. */
+function unzip(data, filter) {
+  const files = unzipSync(data, { filter });
+  const parts = new Map();
+  for (const name of Object.keys(files)) parts.set(partKey(name), files[name]);
+  return parts;
+}
+
+/** Bytes of an XML part -> text: UTF-8, or UTF-16 when a byte-order mark says so (a few exporters write that). */
+function xmlText(bytes) {
+  const littleEndian = bytes[0] === 0xFF && bytes[1] === 0xFE;
+  if (!littleEndian && !(bytes[0] === 0xFE && bytes[1] === 0xFF)) return strFromU8(bytes);
+  let text = '';
+  const units = [];
+  for (let i = 2; i + 1 < bytes.length; i += 2) {
+    units.push(littleEndian ? bytes[i] | (bytes[i + 1] << 8) : (bytes[i] << 8) | bytes[i + 1]);
+    if (units.length === 8192) {
+      text += String.fromCharCode(...units);
+      units.length = 0;
+    }
+  }
+  return text + String.fromCharCode(...units);
+}
+
+/** Where the relationships of a part are kept: 'xl/workbook.xml' -> 'xl/_rels/workbook.xml.rels', '' -> '_rels/.rels'. */
+function relsPath(source) {
+  const cut = source.lastIndexOf('/') + 1;
+  return `${source.slice(0, cut)}_rels/${source.slice(cut)}.rels`;
+}
+
+/** A relationship target ('../media/a.png', '/xl/styles.xml') seen from the part that names it -> part key. */
+function resolveTarget(source, target) {
+  const segments = /^[\\/]/.test(target) ? [] : source.split('/').slice(0, -1);
+  for (const segment of partKey(target).split('/')) {
+    if (segment === '..') segments.pop();
+    else if (segment !== '' && segment !== '.') segments.push(segment);
+  }
+  return segments.join('/');
+}
+
+/**
+ * The relationships of one part: id -> { type, target, file }. `type` is the last word of the type URI in lower case
+ * ('worksheet', 'sharedstrings', 'image', …), which is the same in the transitional and the strict flavour of the
+ * format; `target` is a part key, or null when it points outside the file; `file` is the target's file name.
+ */
+function readRels(bytes, source) {
+  const found = new Map();
+  if (!bytes) return found;
+  for (const node of parseXml(xmlText(bytes)).children) {
+    const { Id: id, Type: type = '', Target: target, TargetMode: mode } = node.attrs;
+    if (node.name !== 'Relationship' || id === undefined || target === undefined) continue;
+    found.set(id, {
+      type: type.slice(type.lastIndexOf('/') + 1).toLowerCase(),
+      target: mode === 'External' ? null : resolveTarget(source, target),
+      file: target.slice(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1),
+    });
+  }
+  return found;
+}
+
+/** Targets inside the file of all relationships of one type. */
+function targetsOf(rels, type) {
+  const targets = [];
+  for (const rel of rels.values()) {
+    if (rel.type === type && rel.target !== null) targets.push(rel.target);
+  }
+  return targets;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Excel writes characters XML cannot hold as _xHHHH_ (a line break typed on Windows arrives as _x000D_). */
+function unescapeText(text) {
+  return text.includes('_x') ? text.replace(X_ESCAPE, (whole, hex) => String.fromCharCode(parseInt(hex, 16))) : text;
+}
+
+/** Text of a <v> in a number cell -> number, or null when it is not a plain decimal number. */
+function toNumber(text) {
+  const trimmed = text.trim();
+  if (!NUMBER.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return null;
+  return n === 0 ? 0 : n;   // no negative zero
+}
+
+function toBoolean(text) {
+  const word = text.trim().toLowerCase();
+  if (word === '1' || word === 'true') return true;
+  if (word === '0' || word === 'false') return false;
+  return null;
+}
+
+/** '2026-12-03T12:00:00Z' (a cell of type "d") -> the serial number the same moment has in this workbook. */
+function isoToSerial(text, date1904) {
+  const m = ISO_DATE.exec(text.trim());
+  if (m === null) return null;
+  const day = toDateSerial(m[1]);
+  const [hours, minutes, seconds] = [m[2], m[3], m[4]].map((part) => Number(part ?? 0));
+  if (!Number.isFinite(day) || hours > 23 || minutes > 59 || seconds >= 60) return null;
+  return day + (hours * 3600 + minutes * 60 + seconds) / SECONDS_PER_DAY - (date1904 ? DATE_1904_SHIFT : 0);
+}
+
+/**
+ * 'B5' -> row * MAX_COLS + col (both 0-based), or -1 when the text is not a cell inside the sheet grid.
+ * One number instead of a pair keeps the per-cell work of a large sheet free of throw-away objects.
+ */
+function parseRef(ref) {
+  const length = ref.length;
+  let i = 0;
+  let col = 0;
+  let row = 0;
+  for (; i < length; i += 1) {
+    const letter = ref.charCodeAt(i) | 0x20;   // lower case
+    if (letter < 97 || letter > 122) break;
+    col = col * 26 + (letter - 96);
+    if (col > MAX_COLS) return -1;
+  }
+  if (i === 0 || i === length) return -1;
+  for (; i < length; i += 1) {
+    const digit = ref.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return -1;
+    row = row * 10 + digit;
+    if (row > MAX_ROWS) return -1;
+  }
+  return row === 0 ? -1 : (row - 1) * MAX_COLS + (col - 1);
+}
+
+/** The value of a finished cell, by its type attribute. Text that does not fit the type is no value (null). */
+function cellValue(cell, book) {
+  const text = cell.value;
+  switch (cell.type) {
+    case 's': {
+      const index = text !== null && INDEX.test(text.trim()) ? Number(text) : -1;
+      return index >= 0 && index < book.strings.length ? book.strings[index] : null;
+    }
+    case 'inlineStr':
+      if (cell.inline !== null) return cell.inline;
+      return text === null ? null : unescapeText(text);
+    case 'str':
+      return text === null ? null : unescapeText(text);
+    case 'b':
+      return text === null ? null : toBoolean(text);
+    case 'e':
+      return null;
+    case 'd':
+      return text === null ? null : isoToSerial(text, book.date1904);
+    default:
+      return text === null ? null : toNumber(text);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Parts
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * xl/sharedStrings.xml -> the strings. A string is the text of its <t> and of the <t> of its rich-text runs;
+ * phonetic guides (<rPh>, the reading printed above CJK text) are not part of it.
+ * Read as a stream: this part can be large and only the text is wanted.
+ */
+function readSharedStrings(text, maxItems) {
+  const strings = [];
+  let depth = 0;
+  let item = null;    // the <si> being read
+  let run = null;     // the <t> being read
+  let phonetic = 0;   // > 0 inside <rPh>
+  scanXml(text, {
+    open(name) {
+      depth += 1;
+      if (depth === 2 && name === 'si') {
+        item = '';
+        phonetic = 0;
+      } else if (item !== null && name === 'rPh') {
+        phonetic += 1;
+      } else if (item !== null && name === 't' && phonetic === 0) {
+        run = '';
+      }
+    },
+    close(name) {
+      if (item !== null) {
+        if (depth === 2) {
+          if (strings.length >= maxItems) throw new XlsxError('too-large');
+          strings.push(item);
+          item = null;
+          run = null;
+        } else if (name === 'rPh') {
+          phonetic = Math.max(0, phonetic - 1);
+        } else if (name === 't' && run !== null) {
+          item += unescapeText(run);
+          run = null;
+        }
+      }
+      depth -= 1;
+    },
+    text(chars) {
+      if (run !== null) run += chars;
+    },
+  });
+  return strings;
+}
+
+/**
+ * Whether a number-format code shows a date or a time: with everything it prints literally removed, it still has a
+ * y, d or m that does not sit next to a digit placeholder (0 or #).
+ */
+function isDateFormat(code) {
+  return DATE_LETTER.test(code.replace(FORMAT_LITERALS, ''));
+}
+
+/** xl/styles.xml -> for every cell format (the `s` of a cell) its number-format code and whether that is a date. */
+function readFormats(text, maxItems) {
+  const custom = new Map();   // numFmtId -> code, as the file defines it
+  const ids = [];             // numFmtId of each cell format
+  const path = [];
+  scanXml(text, {
+    open(name, attrs) {
+      path.push(name);
+      if (path.length !== 3) return;
+      if (name === 'numFmt' && path[1] === 'numFmts') custom.set(Number(attrs.numFmtId), attrs.formatCode || 'General');
+      else if (name === 'xf' && path[1] === 'cellXfs') ids.push(Number(attrs.numFmtId) || 0);
+      if (custom.size > maxItems || ids.length > maxItems) throw new XlsxError('too-large');
+    },
+    close() {
+      path.pop();
+    },
+  });
+  const byId = new Map();
+  return ids.map((id) => {
+    let format = byId.get(id);
+    if (format === undefined) {
+      const code = custom.get(id) ?? BUILTIN_FORMATS[id] ?? 'General';
+      format = { code, isDate: isDateFormat(code) };
+      byId.set(id, format);
+    }
+    return format;
+  });
+}
+
+/**
+ * One worksheet part -> { cells, maxRow, maxCol, merges, drawingId }.
+ * Read as a stream (no tree): a sheet can hold a million cells and each needs only a moment of attention.
+ * `book` carries what the sheets share: strings, formats, date1904 and the running cell count against maxCells.
+ */
+function readSheet(text, book) {
+  const cells = new Map();
+  const merges = [];
+  const path = [];
+  let maxRow = -1;
+  let maxCol = -1;
+  let drawingId = '';
+  let row = -1;         // counters for rows and cells that do not say where they are
+  let col = -1;
+  let cell = null;      // the <c> being read
+  let grab = '';        // which text is being collected: 'v', 'f', 't' (inline string) or '' for none
+  let chars = '';
+  let phonetic = 0;     // > 0 inside the <rPh> of an inline string
+
+  const nextRow = (attr) => {
+    let index = row + 1;
+    if (attr !== undefined) index = /^\d{1,7}$/.test(attr) ? Number(attr) - 1 : -1;
+    if (index < 0 || index >= MAX_ROWS) throw new XlsxError('bad-xml');
+    return index;
+  };
+
+  const startCell = (attrs) => {
+    let r = row;
+    let c = col + 1;
+    if (attrs.r !== undefined) {
+      const packed = parseRef(attrs.r);
+      if (packed === -1) throw new XlsxError('bad-xml');
+      r = Math.floor(packed / MAX_COLS);
+      c = packed % MAX_COLS;
+    } else if (c >= MAX_COLS) {
+      throw new XlsxError('bad-xml');
+    }
+    col = c;
+    cell = {
+      r, c, type: attrs.t, style: Number(attrs.s) || 0,
+      value: null, formula: null, shared: false, inline: null, filled: false,
+    };
+  };
+
+  const endCell = () => {
+    // A <c> with no <v>, <f> or <is> only carries a style (a border of a merged block, a painted empty area).
+    // It is not kept: such cells would stretch maxRow/maxCol far beyond what the sheet says.
+    if (cell.filled) {
+      book.cellCount += 1;
+      if (book.cellCount > book.maxCells) throw new XlsxError('too-large');
+      const format = book.formats[cell.style] ?? GENERAL;
+      const f = cell.formula === null || cell.formula === '' ? null : cell.formula;
+      cells.set(`${cell.r},${cell.c}`, {
+        v: cellValue(cell, book),
+        f,
+        sharedFormula: cell.shared && f === null,
+        fmtCode: format.code,
+        isDate: format.isDate || cell.type === 'd',
+      });
+      if (cell.r > maxRow) maxRow = cell.r;
+      if (cell.c > maxCol) maxCol = cell.c;
+    }
+    cell = null;
+  };
+
+  const addMerge = (ref) => {
+    const corners = String(ref ?? '').split(':');
+    const a = parseRef(corners[0]);
+    const b = corners.length === 1 ? a : parseRef(corners[1]);
+    if (corners.length > 2 || a === -1 || b === -1) return;
+    if (merges.length >= book.maxCells) throw new XlsxError('too-large');
+    const r1 = Math.floor(a / MAX_COLS);
+    const r2 = Math.floor(b / MAX_COLS);
+    const c1 = a % MAX_COLS;
+    const c2 = b % MAX_COLS;
+    merges.push({ r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) });
+  };
+
+  scanXml(text, {
+    open(name, attrs) {
+      path.push(name);
+      const depth = path.length;
+      if (depth === 1) {
+        if (name !== 'worksheet') throw new XlsxError('bad-xml');
+      } else if (depth === 2) {
+        if (name === 'drawing') drawingId = attrs.id ?? '';
+      } else if (path[1] === 'mergeCells') {
+        if (depth === 3 && name === 'mergeCell') addMerge(attrs.ref);
+      } else if (path[1] !== 'sheetData' || path[2] !== 'row') {
+        // nothing else in a sheet matters here
+      } else if (depth === 3) {
+        row = nextRow(attrs.r);
+        col = -1;
+      } else if (depth === 4) {
+        if (name === 'c') startCell(attrs);
+      } else if (cell === null) {
+        // inside something that is not a cell
+      } else if (depth === 5) {
+        if (name === 'v' || name === 'f') {
+          grab = name;
+          chars = '';
+          cell.filled = true;
+          if (name === 'f') cell.shared = attrs.t === 'shared';
+        } else if (name === 'is') {
+          cell.inline = '';
+          cell.filled = true;
+        }
+      } else if (path[4] === 'is') {
+        if (name === 'rPh') {
+          phonetic += 1;
+        } else if (name === 't' && phonetic === 0) {
+          grab = 't';
+          chars = '';
+        }
+      }
+    },
+    close(name) {
+      const depth = path.length;
+      path.pop();
+      if (cell === null) return;
+      if (depth === 4) {
+        endCell();
+      } else if (depth === 5) {
+        if (grab === 'v') cell.value = chars;
+        else if (grab === 'f') cell.formula = chars;
+        grab = '';
+        phonetic = 0;
+      } else if (name === 'rPh') {
+        phonetic = Math.max(0, phonetic - 1);
+      } else if (name === 't' && grab === 't') {
+        cell.inline += unescapeText(chars);
+        grab = '';
+      }
+    },
+    text(value) {
+      if (grab !== '') chars += value;
+    },
+  });
+  return { cells, maxRow, maxCol, merges, drawingId };
+}
+
+/** First child element with that local name (undefined when there is none, or no parent). */
+function child(node, name) {
+  return node?.children.find((kid) => kid.name === name);
+}
+
+/** Text of a drawing's <xdr:col> / <xdr:row> -> 0-based index, or -1. */
+function anchorIndex(node, limit) {
+  const text = node?.text.trim() ?? '';
+  const index = INDEX.test(text) ? Number(text) : -1;
+  return index < limit ? index : -1;
+}
+
+/**
+ * One drawing part -> the pictures in it that sit at a cell and whose bytes are in the file.
+ * `rels` are the drawing's relationships, `parts` the unpacked package.
+ */
+function readImages(sheetName, text, rels, parts) {
+  const images = [];
+  // anchor: the { r, c } of the cell anchor this node is inside of, or null
+  const visit = (node, anchor) => {
+    if (node.name === 'AlternateContent') {
+      // the same content twice, for programs that do and do not know a newer feature: one of the two is enough
+      const branch = child(node, 'Choice') ?? child(node, 'Fallback');
+      if (branch !== undefined) visit(branch, anchor);
+      return;
+    }
+    let inside = anchor;
+    if (anchor === null && (node.name === 'oneCellAnchor' || node.name === 'twoCellAnchor')) {
+      const from = child(node, 'from');
+      const r = anchorIndex(child(from, 'row'), MAX_ROWS);
+      const c = anchorIndex(child(from, 'col'), MAX_COLS);
+      if (r === -1 || c === -1) return;
+      inside = { r, c };
+    } else if (anchor !== null && node.name === 'blip') {
+      const rel = rels.get(node.attrs.embed);
+      const bytes = rel !== undefined && rel.type === 'image' && rel.target !== null ? parts.get(rel.target) : undefined;
+      if (bytes !== undefined) {
+        const extension = rel.file.slice(rel.file.lastIndexOf('.') + 1).toLowerCase();
+        const mime = IMAGE_TYPES.get(extension) ?? 'application/octet-stream';
+        images.push({ sheet: sheetName, name: rel.file, mime, bytes, r: anchor.r, c: anchor.c });
+      }
+    }
+    for (const kid of node.children) visit(kid, inside);
+  };
+  visit(parseXml(text), null);
+  return images;
+}
+
+/** docProps/app.xml -> the name of the program that wrote the file ('' when unknown). */
+function readApplication(bytes) {
+  if (bytes === undefined) return '';
+  try {
+    return child(parseXml(xmlText(bytes)), 'Application')?.text.trim() ?? '';
+  } catch {
+    return '';   // document properties are only a hint; a broken one must not stop the import
+  }
+}
+
+/** A zip that starts like one -> RawWorkbook. Throws XlsxError, or whatever the unzip library throws. */
+function readPackage(data, { maxUnzippedBytes, maxCells }) {
+  // Pass 1: look at every entry of the zip directory — this is the size guard — but unpack only the small
+  // relationship parts. They say which parts make up the workbook; everything else is never unpacked.
+  const names = new Set();
+  let entries = 0;
+  let packed = 0;
+  let declared = 0;
+  const relParts = unzip(data, (entry) => {
+    entries += 1;
+    packed += entry.size;
+    declared += Math.max(entry.size, entry.originalSize);
+    if (entries > MAX_ENTRIES || !(declared <= maxUnzippedBytes)) throw new XlsxError('too-large');
+    // More packed bytes than the file has: entries share their data (a bomb built from overlaps) or the directory lies.
+    if (packed > data.length) throw new XlsxError('bad-xml');
+    const key = partKey(entry.name);
+    names.add(key);
+    return key.endsWith('.rels');
+  });
+  const relsCache = new Map();
+  const relsOf = (source) => {
+    let rels = relsCache.get(source);
+    if (rels === undefined) {
+      rels = readRels(relParts.get(relsPath(source)), source);
+      relsCache.set(source, rels);
+    }
+    return rels;
+  };
+  const existing = (rels, type) => targetsOf(rels, type).find((target) => names.has(target));
+
+  const main = existing(relsOf(''), 'officedocument') ?? 'xl/workbook.xml';
+  if (!names.has(main)) throw new XlsxError('no-workbook');
+  const appPart = existing(relsOf(''), 'extended-properties') ?? 'docprops/app.xml';
+  const stringsPart = existing(relsOf(main), 'sharedstrings');
+  const stylesPart = existing(relsOf(main), 'styles');
+
+  // Pass 2: unpack exactly the parts that are read below.
+  const wanted = new Set([main, appPart, stringsPart, stylesPart]);
+  for (const sheetPart of targetsOf(relsOf(main), 'worksheet')) {
+    wanted.add(sheetPart);
+    for (const drawingPart of targetsOf(relsOf(sheetPart), 'drawing')) {
+      wanted.add(drawingPart);
+      for (const imagePart of targetsOf(relsOf(drawingPart), 'image')) wanted.add(imagePart);
+    }
+  }
+  const parts = unzip(data, (entry) => wanted.has(partKey(entry.name)));
+  const textOf = (part) => {
+    const bytes = parts.get(part);
+    if (bytes === undefined) throw new XlsxError('bad-xml');
+    return xmlText(bytes);
+  };
+
+  const workbook = parseXml(textOf(main));
+  if (workbook.name !== 'workbook') throw new XlsxError('no-workbook');
+  const date1904 = ['1', 'true', 'on'].includes(child(workbook, 'workbookPr')?.attrs.date1904);
+  const book = {
+    strings: stringsPart === undefined ? [] : readSharedStrings(textOf(stringsPart), maxCells),
+    formats: stylesPart === undefined ? [] : readFormats(textOf(stylesPart), maxCells),
+    date1904,
+    maxCells,
+    cellCount: 0,
+  };
+
+  const sheets = [];
+  const images = [];
+  for (const node of child(workbook, 'sheets')?.children ?? []) {
+    if (node.name !== 'sheet') continue;
+    const rel = relsOf(main).get(node.attrs.id);
+    if (rel === undefined) throw new XlsxError('bad-xml');
+    if (rel.type !== 'worksheet') continue;   // chart sheets, dialog sheets and macro sheets have no cells
+    if (rel.target === null) throw new XlsxError('bad-xml');
+    const name = node.attrs.name ?? '';
+    const { cells, maxRow, maxCol, merges, drawingId } = readSheet(textOf(rel.target), book);
+    const state = node.attrs.state;
+    sheets.push({ name, hidden: state === 'hidden' || state === 'veryHidden', cells, maxRow, maxCol, merges });
+    const drawing = relsOf(rel.target).get(drawingId);
+    if (drawing !== undefined && drawing.type === 'drawing' && drawing.target !== null && parts.has(drawing.target)) {
+      for (const image of readImages(name, textOf(drawing.target), relsOf(drawing.target), parts)) images.push(image);
+    }
+  }
+  return { application: readApplication(parts.get(appPart)), date1904, sheets, images };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Public
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Reads the bytes of an .xlsx file.
+ *
+ * Returns RawWorkbook = { application, date1904, sheets, images }:
+ * - `application`: the program named in the document properties ('' when the file does not say).
+ * - `date1904`: true when the file counts days from 1904 (old Mac workbooks): add 1462 to its date serials.
+ * - `sheets`: the worksheets in workbook order (chart sheets are left out), each
+ *   { name, hidden, cells: Map<'r,c', RawCell>, maxRow, maxCol, merges: [{ r1, c1, r2, c2 }] } with 0-based rows and
+ *   columns; maxRow / maxCol are the largest indexes that hold a cell, -1 for an empty sheet.
+ * - `images`: the pictures anchored at a cell, { sheet (its name), name (file name), mime, bytes, r, c }.
+ *
+ * RawCell = { v, f, sharedFormula, fmtCode, isDate }:
+ * - `v`: string, number, boolean, or null (an error value, a formula without a cached result, unreadable content).
+ * - `f`: formula text without '=', or null. Formulas are never evaluated here.
+ * - `sharedFormula`: true for a cell that takes its formula from another cell (shared formula); its `f` is null.
+ * - `fmtCode`: the number-format code ('General' when the file has none); `isDate`: whether that code shows a date
+ *   or time. It describes the format only — check that `v` is a number before treating it as a date serial.
+ * A cell that only carries a style (no value, no formula) is not in the map.
+ *
+ * Throws XlsxError with code 'not-zip' (not an .xlsx at all), 'encrypted' (password-protected, or the old .xls
+ * format), 'too-large' (the file, what it unpacks to, or its cell count is beyond the limits), 'no-workbook'
+ * (a zip without a workbook in it) or 'bad-xml' (damaged content). No other error is thrown for any input.
+ *
+ * @param {Uint8Array|ArrayBuffer} bytes
+ * @param {{ maxBytes?: number, maxUnzippedBytes?: number, maxCells?: number }} [options]
+ *   maxBytes: largest file accepted. maxUnzippedBytes: largest total size the zip directory may declare, checked
+ *   before anything is unpacked. maxCells: most cells in the whole workbook (and most shared strings, merges of a
+ *   sheet and cell formats).
+ * @returns {RawWorkbook}
+ */
+export function readXlsx(bytes, options) {
+  const { maxBytes = 20_000_000, maxUnzippedBytes = 200_000_000, maxCells = 2_000_000 } = options ?? {};
+  let data = bytes;
+  if (data instanceof ArrayBuffer) data = new Uint8Array(data);
+  if (!(data instanceof Uint8Array)) throw new XlsxError('not-zip');
+  if (data.length > maxBytes) throw new XlsxError('too-large');
+  // An OLE2 compound file: the old binary .xls, or the wrapper Excel puts around a password-protected .xlsx.
+  if (data[0] === 0xD0 && data[1] === 0xCF && data[2] === 0x11 && data[3] === 0xE0) throw new XlsxError('encrypted');
+  if (data[0] !== 0x50 || data[1] !== 0x4B) throw new XlsxError('not-zip');   // every zip starts with "PK"
+  try {
+    return readPackage(data, { maxUnzippedBytes, maxCells });
+  } catch (err) {
+    if (err instanceof XlsxError) throw err;
+    // The unzip library gave up, or damaged content led somewhere unexpected: for the user it is a broken file.
+    throw new XlsxError('bad-xml', { cause: err });
+  }
+}
+
+/**
+ * The cell at a 0-based row and column of a sheet returned by readXlsx (rawCell(sheet, 0, 0) is A1).
+ *
+ * @param {RawSheet} sheet
+ * @param {number} r
+ * @param {number} c
+ * @returns {RawCell|undefined} undefined when the sheet has no value or formula there
+ */
+export function rawCell(sheet, r, c) {
+  return sheet.cells.get(`${r},${c}`);
+}

@@ -1,1 +1,1126 @@
-/* 견적 작성 — 디자인 토큰, 기본 요소, 공통 컨트롤, 앱 틀 */
+/*
+ * Quotation program — style sheet.
+ *   1. fonts, design tokens, base elements
+ *   2. UI kit: the controls of js/ui/widgets.js and a few layout helpers (classes "ui-…")
+ *   3. app frame and screens (classes "app-…"), appended at the end by the screens that own them
+ * The look: 4 px spacing grid, 1 px hairlines and no shadows, 4 px radius on controls and 2 px on tags,
+ * light theme only. State classes are "is-…". Nothing is styled through an id and nothing is loaded from
+ * another site.
+ */
+
+/* ---- Fonts: Pretendard, served by this site ---- */
+@font-face {
+  font-family: "Pretendard";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Pretendard-Regular.subset.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Pretendard";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/Pretendard-SemiBold.subset.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Pretendard";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/Pretendard-Bold.subset.woff2") format("woff2");
+}
+
+/* ---- Design tokens ---- */
+:root {
+  color-scheme: light;
+  accent-color: var(--brand);
+
+  /* colour */
+  --surface: #f6f7f9;
+  --surface-raised: #ffffff;
+  --line: #d5dbe2;
+  --line-strong: #7d8b99;
+  --ink: #16202b;
+  --ink-muted: #56626f;
+  --brand: #004099;
+  --on-brand: #ffffff;
+  --brand-deep: #002a66;
+  --brand-soft: #e1e9f5;
+  --accent: #e8a317;
+  --danger: #b42318;
+  --danger-soft: #fde8e6;
+  --warn: #8a5a00;
+  --warn-soft: #fdf1d7;
+  --ok: #1a7f4b;
+  --ok-soft: #e3f4ea;
+
+  /* colour of the keyboard focus ring; a dark bar sets it to a light colour for what is inside it */
+  --focus: var(--brand);
+
+  /* type: weights 400, 600 and 700 only */
+  --font-sans: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --fs-body: 15px;
+  --fs-small: 13px;
+  --fs-label: 12px;
+  --fs-title: 20px;
+
+  /* spacing: 4 px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* shape and size */
+  --radius: 4px;
+  --radius-tag: 2px;
+  --control-h: 36px;
+  --control-h-sm: 28px;
+}
+
+/* ---- Reset: only what the app needs ---- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 var(--fs-body) / 1.5 var(--font-sans);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* Space between blocks comes from the layout helpers (gap), not from margins. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+pre,
+table {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+a {
+  color: var(--brand);
+  text-underline-offset: 3px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- Keyboard focus ---- */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Layout helpers ---- */
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.ui-stack--sm {
+  gap: var(--sp-2);
+}
+
+.ui-stack--lg {
+  gap: var(--sp-10);
+}
+
+.ui-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.ui-spacer {
+  flex: 1 1 auto;
+}
+
+/* ---- Text helpers ---- */
+.ui-title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.ui-label {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+}
+
+.ui-small {
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.ui-muted {
+  color: var(--ink-muted);
+}
+
+/* Numbers: every digit as wide as any other, so columns of amounts line up. */
+.ui-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Text for screen readers only. */
+.ui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Button ---- */
+.ui-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: var(--control-h);
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ui-btn:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.ui-btn:active {
+  background: var(--line);
+}
+
+.ui-btn--primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.ui-btn--primary:hover,
+.ui-btn--primary:active {
+  border-color: var(--brand-deep);
+  background: var(--brand-deep);
+}
+
+.ui-btn--ghost {
+  padding-inline: var(--sp-2);
+  border-color: transparent;
+  background: transparent;
+  color: var(--brand);
+}
+
+.ui-btn--ghost:hover,
+.ui-btn--ghost:active {
+  border-color: transparent;
+  background: var(--brand-soft);
+}
+
+.ui-btn--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.ui-btn--danger:hover,
+.ui-btn--danger:active {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ui-btn--sm {
+  min-height: var(--control-h-sm);
+  padding: 2px var(--sp-2);
+  font-size: var(--fs-small);
+  line-height: 18px;
+}
+
+/* A toggle that is on: <Button aria-pressed="true">. */
+.ui-btn[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.ui-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Shortcut hint inside a button: 저장 <kbd>Ctrl+S</kbd>. */
+.ui-btn kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  opacity: 0.8;
+}
+
+/* ---- Icon button and the drawn "x" (close) ---- */
+.ui-icon-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.ui-icon-btn:hover {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ui-x {
+  position: relative;
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.ui-x::before,
+.ui-x::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: -2px;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.ui-x::after {
+  transform: rotate(-45deg);
+}
+
+/* ---- Field: label above, control, hint or error below ---- */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.ui-field__label {
+  align-self: flex-start;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  cursor: default;
+}
+
+.ui-field__req {
+  margin-left: 2px;
+  color: var(--danger);
+}
+
+.ui-field__control {
+  min-width: 0;
+}
+
+.ui-field__hint,
+.ui-field__error {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: 16px;
+}
+
+.ui-field__error {
+  color: var(--danger);
+}
+
+/* ---- Text input, number input, text area ---- */
+.ui-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--ink);
+  line-height: 20px;
+}
+
+.ui-input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.ui-input:hover {
+  border-color: var(--ink);
+}
+
+.ui-input:focus-visible {
+  border-color: var(--brand);
+}
+
+.ui-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.ui-input:disabled {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink-muted);
+  -webkit-text-fill-color: var(--ink-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.ui-input--sm {
+  height: var(--control-h-sm);
+  font-size: var(--fs-small);
+  line-height: 18px;
+}
+
+.ui-input--left {
+  text-align: left;
+}
+
+.ui-input--center {
+  text-align: center;
+}
+
+.ui-input--right {
+  text-align: right;
+}
+
+.ui-textarea {
+  height: auto;
+  min-height: var(--control-h);
+  padding: 7px var(--sp-2);
+  resize: vertical;
+}
+
+/* Inputs next to each other in a row share its width. */
+.ui-row > .ui-input {
+  flex: 1 1 96px;
+  width: auto;
+}
+
+/* ---- Select: the browser's list in the kit's frame, with a drawn arrow ---- */
+.ui-select {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.ui-field__control > .ui-select {
+  display: block;
+}
+
+.ui-select__control {
+  display: block;
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 28px 0 var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--ink);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.ui-select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  margin-top: -6px;
+  border-right: 2px solid var(--ink-muted);
+  border-bottom: 2px solid var(--ink-muted);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.ui-select__control:hover {
+  border-color: var(--ink);
+}
+
+.ui-select__control:focus-visible {
+  border-color: var(--brand);
+}
+
+.ui-select__control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.ui-select__control:disabled {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.ui-select--sm .ui-select__control {
+  height: var(--control-h-sm);
+  padding-right: 24px;
+  font-size: var(--fs-small);
+  line-height: 18px;
+}
+
+.ui-select--sm::after {
+  right: 10px;
+}
+
+/* ---- Checkbox ---- */
+.ui-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.ui-check__box {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  background: var(--surface-raised);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* the tick */
+.ui-check__box::before {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border-bottom: 2px solid var(--on-brand);
+  border-left: 2px solid var(--on-brand);
+  transform: translateY(-1px) rotate(-45deg);
+  visibility: hidden;
+}
+
+.ui-check__box:hover {
+  border-color: var(--ink);
+}
+
+.ui-check__box:checked {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.ui-check__box:checked::before {
+  visibility: visible;
+}
+
+.ui-check__box:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ui-check__text {
+  min-width: 0;
+}
+
+.ui-check.is-disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* ---- Tabs: the strip draws its own bottom hairline and scrolls sideways when it does not fit ---- */
+.ui-tabs {
+  display: flex;
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: linear-gradient(var(--line), var(--line)) left bottom / 100% 1px no-repeat;
+  scrollbar-width: none;
+}
+
+.ui-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: var(--sp-2) var(--sp-1) 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-muted);
+  font-weight: 600;
+  line-height: 24px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-tab:hover {
+  color: var(--ink);
+}
+
+.ui-tab[aria-selected="true"] {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+}
+
+.ui-tab:disabled {
+  color: var(--line-strong);
+  cursor: not-allowed;
+}
+
+/* The ring is drawn inside the tab: the strip would cut off one drawn around it. */
+.ui-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---- Tag: a state or grade in words ---- */
+.ui-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.ui-tag--brand {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.ui-tag--ok {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.ui-tag--warn {
+  border-color: var(--accent);
+  background: var(--warn-soft);
+}
+
+.ui-tag--danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* ---- Count: a number in a small filled box ---- */
+.ui-count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-tag);
+  background: var(--line);
+  color: var(--ink);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.ui-count--brand {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.ui-count--ok {
+  background: var(--ok);
+  color: var(--on-brand);
+}
+
+.ui-count--warn {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.ui-count--danger {
+  background: var(--danger);
+  color: var(--on-brand);
+}
+
+/* ---- Mark: the 16 px sign of a check result ---- */
+.ui-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-tag);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: -2px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ui-mark--error {
+  background: var(--danger);
+  color: var(--on-brand);
+}
+
+.ui-mark--warn {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.ui-mark--ok {
+  background: var(--ok);
+  color: var(--on-brand);
+}
+
+/* ---- Banner: a notice that stays until its reason is gone ---- */
+.ui-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius);
+  background: var(--brand-soft);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.ui-banner--warn {
+  border-color: var(--accent);
+  background: var(--warn-soft);
+}
+
+.ui-banner--danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ui-banner__text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.ui-banner__action {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+}
+
+/* ---- Empty state ---- */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-4);
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.ui-empty__title {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---- Dialog: the <dialog> is only the place; the panel is the visible box ---- */
+.ui-dialog {
+  width: min(560px, 100vw - 32px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+
+.ui-dialog--wide {
+  width: min(960px, 100vw - 32px);
+}
+
+.ui-dialog::backdrop {
+  background: rgba(22, 32, 43, 0.5);
+}
+
+.ui-dialog:focus-visible {
+  outline: none;
+}
+
+.ui-dialog__panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.ui-dialog__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.ui-dialog__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.ui-dialog__close {
+  margin: -2px 0;
+}
+
+.ui-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--sp-4);
+  overflow: auto;
+}
+
+.ui-dialog__foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* ---- Toasts: short messages stacked at the bottom of the window ---- */
+.ui-toasts {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--sp-6);
+  left: var(--sp-4);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  pointer-events: none;
+}
+
+.ui-toast {
+  --focus: var(--surface-raised);
+
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-width: min(480px, 100%);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--surface-raised);
+  font-size: var(--fs-small);
+  line-height: 20px;
+  pointer-events: auto;
+}
+
+.ui-toast .ui-mark {
+  margin-top: 2px;
+}
+
+.ui-toast__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-toast__action {
+  flex: none;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: none;
+  color: var(--surface-raised);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-toast__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: none;
+  color: var(--surface-raised);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.ui-toast__close:hover,
+.ui-toast__close:focus-visible {
+  opacity: 1;
+}
+
+/* ---- List rows: a pick list such as the quotes of the work folder ---- */
+.ui-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ui-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.ui-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-2);
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ui-list__item:hover {
+  background: var(--surface);
+}
+
+.ui-list__item[aria-current="true"],
+.ui-list__item.is-active {
+  border-left-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.ui-list__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.ui-list__title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-list__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* ---- Panel: a white box with a hairline ---- */
+.ui-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.ui-panel__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.ui-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+}
+
+/* ---- Section header: 2 px ink rule on top ---- */
+.ui-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-top: var(--sp-3);
+  border-top: 2px solid var(--ink);
+}
+
+.ui-section-head__title {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.ui-section-head__note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* ---- Table: dark header, hairlines between rows; the wrap scrolls sideways on a narrow screen ---- */
+.ui-table-wrap {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  overflow-x: auto;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.ui-table th {
+  padding: 6px var(--sp-2);
+  background: var(--brand-deep);
+  color: var(--on-brand);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ui-table td {
+  padding: 6px var(--sp-2);
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.ui-table .is-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ui-table .is-group > td {
+  border-top-color: var(--line-strong);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+/* ---- Print: messages on screen are not part of the paper ---- */
+@media print {
+  .ui-toasts {
+    display: none;
+  }
+}
