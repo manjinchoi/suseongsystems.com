@@ -281,12 +281,14 @@ function thresholdText(settings) {
   return `적정 ≤ ${part(t.ok)} · 하한 ≥ ${part(t.floor)} · 최대 ${part(t.max ?? 100)}`;
 }
 
-/** The note of the 조정 line: the adjust rule, or the label of a total set by hand. */
+/** The note of the 조정 line: the adjust rule, or that the total was typed by hand (with the label of its line). */
 function adjustNote(pricing) {
   const adjust = isRecord(pricing?.adjust) ? pricing.adjust : {};
   if (adjust.mode === 'manual') {
     const label = textOf(adjust.label).trim();
-    return `${LABELS.adjustMode.manual}${label === '' ? '' : ` (${label})`}`;
+    let detail = label === '' ? '' : ` (${label})`;
+    if (!Number.isSafeInteger(adjust.manualTotal)) detail = ' (금액 없음)';
+    return `合計金額 ${LABELS.adjustMode.manual}${detail}`;
   }
   if (adjust.mode === 'none' || !LABELS.adjustMode[adjust.mode]) return LABELS.adjustMode.none;
   return `${LABELS.adjustUnit[adjust.unit] ?? ''} ${LABELS.adjustMode[adjust.mode]}`.trim();
@@ -327,24 +329,21 @@ function summarySheet(quote, t, settings, now) {
   merge(sheet, r, 2, r, SUMMARY_COLS.length - 1);
   for (let c = 3; c < SUMMARY_COLS.length; c += 1) put(sheet, r, c, null, HEAD_STYLE);
   r += 1;
+  // The block adds up in every adjust mode: 소계 is the calculated sum, 조정 = 合計金額 − 소계 (a total typed by hand
+  // only moves 조정), and 合計金額 is the total of the quote.
   const pricing = isRecord(quote?.pricing) ? quote.pricing : {};
-  const manual = pricing.adjust?.mode === 'manual';
   const rDirect = r;
   figureLine(sheet, r++, '직접비', t.directWon);
   figureLine(sheet, r++, '관리비', t.mgmtWon, rateText(pricing.mgmtRate));
   const rProfit = r;
   figureLine(sheet, r++, '기업이윤', t.profitWon, rateText(pricing.profitRate));
   const rSub = r;
-  figureLine(sheet, r++, '소계', manual
-    ? t.subtotalWon
-    : { f: `SUM(${rangeRef(rDirect, 1, rProfit, 1)})`, v: t.subtotalWon, bold: true },
-  manual ? '직접 입력한 합계' : '');
+  figureLine(sheet, r++, '소계', { f: `SUM(${rangeRef(rDirect, 1, rProfit, 1)})`, v: t.sumWon, bold: true });
   const rAdj = r;
   figureLine(sheet, r++, '조정', t.adjustWon, adjustNote(pricing));
   const rTotal = r;
-  figureLine(sheet, r++, '合計金額', manual
-    ? t.totalWon
-    : { f: `${cellRef(rSub, 1)}+${cellRef(rAdj, 1)}`, v: t.totalWon, bold: true }, '부가가치세 별도');
+  figureLine(sheet, r++, '合計金額', { f: `${cellRef(rSub, 1)}+${cellRef(rAdj, 1)}`, v: t.totalWon, bold: true },
+    '부가가치세 별도');
 
   // cost
   r += 1;

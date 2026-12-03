@@ -409,6 +409,33 @@ test('row amounts agree with the integer arithmetic of the app: ROUND(E*D,0)', (
   }
 });
 
+test('row amounts in won agree with the integer arithmetic of the app: ROUND(E*ROUND(D*1000,0)/1000,0)', () => {
+  // The formula of a detail sheet in won: the price times the quantity in thousandths is a whole number that a double
+  // holds exactly, so an exact half stays exact, also where the binary product E*D misses it (above about 2^32 won).
+  const formula = 'ROUND(E4*ROUND(D4*1000,0)/1000,0)';
+  assert.ok(2.3 * 2690000005 < 6187000011.5);
+  assert.equal(calc(formula, { 'a!E4': 2690000005, 'a!D4': 2.3 }), 6187000012);
+  const next = sequence(4294967);
+  const cases = [[2300, 2690000005], [2500, 3], [1500, 333], [700, 45000], [2300, 25], [1, 499], [1, 500],
+    [999, 999999]];
+  for (let i = 0; i < 1500; i++) cases.push([1 + next(999999), 1 + next(999999999)]);   // below 10^12 won
+  let ties = 0;
+  while (ties < 600) {
+    const qtyMilli = 1 + next(99999);
+    const near = Math.max(1, Math.round((2 ** next(43) * 1000) / qtyMilli));   // from 1 won up to about 2^42 won
+    for (let k = 0; k < 1000; k++) {
+      if ((BigInt(qtyMilli) * BigInt(near + k)) % 1000n !== 500n) continue;
+      cases.push([qtyMilli, near + k]);
+      ties += 1;
+      break;
+    }
+  }
+  for (const [qtyMilli, priceWon] of cases) {
+    const got = calc(formula, { 'a!E4': priceWon, 'a!D4': qtyMilli / 1000 });
+    assert.equal(got, mulDivRound(qtyMilli, priceWon, 1000), `${qtyMilli / 1000} x ${priceWon}`);
+  }
+});
+
 test('mark-up amounts agree with the integer arithmetic of the app: ROUND(SUM(...)*rate/100,0)', () => {
   const next = sequence(46359);
   let ties = 0;

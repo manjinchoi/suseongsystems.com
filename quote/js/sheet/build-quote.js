@@ -3,9 +3,20 @@
 // quote's totals (core/calc.js), so the workbook shows the right figures before a spreadsheet program recalculates
 // it and verifyWorkbook() finds no difference.
 //
-// Where a product or a quotient that can carry decimals is rounded, the formula rounds twice
-// (ROUND(ROUND(x,6),0), ROUND(ROUND(x,5),0)): the inner step removes the binary noise of the floating-point result
-// without changing its decimal value, so Excel, LibreOffice and this program show the same whole number.
+// Where a product or a quotient that can carry decimals is rounded, every spreadsheet program has to give the whole
+// number this program gives. Excel rounds the decimal value it shows (15 significant digits), LibreOffice the binary
+// value it holds, and a binary product can lie just below an exact half (2.3 x 2,690,000,005 = 6,187,000,011.5 is
+// 6187000011.499999 in binary). So the formulas are built so that no program has to round a value that misses an
+// exact half by noise:
+// - row amount, detail sheet in 원: ROUND(E*ROUND(D*1000,0)/1000,0). ROUND(D*1000,0) is the quantity in thousandths,
+//   E times it a whole number that a double holds exactly (below 2^53, i.e. for every row under 9 x 10^12 won), and
+//   the single division keeps an exact half k + 0.5 exact, so every program rounds it up alike.
+// - row amount, detail sheet in 천원: ROUND(ROUND(E*D,6),0), and 관리비 / 기업이윤: ROUND(ROUND(x,5),0). The inner step
+//   removes the binary noise of the floating-point result without changing its decimal value (6 and 5 are the most
+//   decimals the exact result can have), as long as that noise stays below the last kept decimal: for the row amount
+//   in 천원 up to about 10^9 천원 (10^12 won).
+// From 10^12 won a row amount with decimals can have more than 15 significant digits, and Excel may then round it to
+// the other whole number (see formula-eval.js).
 //
 // The workbook holds only what is printed: no cost, basis, source, checks or other internal data, and no cell
 // outside the print areas.
@@ -131,6 +142,16 @@ function qtyFormat(unit, d) {
   const u = text(unit).trim();
   if (u !== '') return { k: 'unit', unit: u, d };
   return d === 0 ? INT : { k: 'num', d };
+}
+
+/**
+ * The amount formula of a detail row from its price cell E and quantity cell D (unit = won per detail unit).
+ * A whole quantity times a price is exact; otherwise the formula rounds (see the head of this file).
+ */
+function amountFormula(E, D, needsRound, unit) {
+  if (!needsRound) return `${E}*${D}`;
+  if (unit === 1) return `ROUND(${E}*ROUND(${D}*1000,0)/1000,0)`;
+  return `ROUND(ROUND(${E}*${D},6),0)`;
 }
 
 /** Height of a note row of the cover: 18 pt per line. */
@@ -538,9 +559,8 @@ function buildDetail(quote, totals, opts, layout, cover) {
         if (line.amountUnits === null) {
           put(s, r, DT.F, null, { h: 'right', fmt: INT }); // not priced: no amount, no formula
         } else {
-          const product = `${cellRef(r, DT.E)}*${cellRef(r, DT.D)}`;
-          putFormula(s, r, DT.F, line.needsRound ? `ROUND(ROUND(${product},6),0)` : product, line.amountUnits,
-            { h: 'right', fmt: INT });
+          putFormula(s, r, DT.F, amountFormula(cellRef(r, DT.E), cellRef(r, DT.D), line.needsRound, unit),
+            line.amountUnits, { h: 'right', fmt: INT });
         }
         put(s, r, DT.G, remark, { ...fitStyle(rf), h: 'center' });
         raise(s, r, Math.max(heightOf(nf), heightOf(sf), heightOf(rf)));

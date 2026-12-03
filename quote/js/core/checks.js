@@ -181,6 +181,17 @@ function rowChecks(c, { group, row, label, line, thresholds, settings }) {
       target: target('price'), title: `${label} — 단가가 천원 단위로 떨어지지 않습니다`,
       detail: `단가 ${formatInt(price)}원 → 내역서 ${milliToText(price)}천원` });
   }
+  // A price in whole 천원 times a quantity with decimals can still miss whole 천원 (2.5 x 3,000원 = 7.5천원), and the
+  // 천원 sheet rounds that amount. A price off whole 천원 is reported just above, an amount rounded to 0 by row.zero.
+  const exactWon = line.detailUnit === 1000 && qty !== null && price !== null && price % 1000 === 0
+    ? qty * (price / 1000) : null;
+  if (exactWon !== null && exactWon % 1000 !== 0 && line.amountUnits !== 0) {
+    const rounded = `${formatInt(line.amountUnits)}천원`;
+    c.add({ id: 'row.amountRound', level: 'warn', group: '수량·단가', resolve: 'ack', targetKey: row.id,
+      target: target(md ? 'days' : 'qty'),
+      title: `${label} — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (${milliToText(exactWon)} → ${rounded})`,
+      detail: `수량 ${milliToText(qty)} × 단가 ${formatInt(price)}원 = ${formatInt(exactWon)}원 → 내역서 ${rounded}` });
+  }
 
   const verdict = costVerdict(line.costPct, thresholds);
   const costTarget = { tab: 'cost', groupId: group.id, rowId: row.id, field: 'cost' };
@@ -274,9 +285,17 @@ function totalChecks(quote, totals, settings, ctx, c) {
     c.add({ id: 'total.roundedUp', level: 'warn', group: '합계', resolve: 'ack',
       title: `반올림으로 합계가 ${formatInt(totals.adjustWon)}원 올라갑니다`, detail: sums });
   }
-  if (quote?.pricing?.adjust?.mode === 'manual' && totals.totalWon > totals.sumWon) {
+  const adjust = quote?.pricing?.adjust;
+  if (adjust?.mode === 'manual' && totals.totalWon > totals.sumWon) {
     c.add({ id: 'total.manualAbove', level: 'warn', group: '합계', resolve: 'ack',
       title: `직접 입력한 합계가 소계보다 ${formatInt(totals.adjustWon)}원 큽니다`, detail: sums });
+  }
+  // Without an amount the total falls back to the sum (calc.js), which nobody chose: it has to be typed or the mode
+  // changed. A copy made with copyQuoteAsNew is in this state when the original had its total typed by hand.
+  if (adjust?.mode === 'manual' && !Number.isSafeInteger(adjust.manualTotal)) {
+    c.add({ id: 'total.manualEmpty', level: 'error', group: '합계', resolve: 'fix',
+      title: '合計金額을 직접 입력하도록 되어 있는데 금액이 비어 있습니다',
+      detail: `지금은 소계 ${formatInt(totals.sumWon)}원이 그대로 合計金額으로 나갑니다. 금액을 넣거나 조정 방식을 바꾸세요` });
   }
 
   const thresholds = settings?.thresholds ?? null;

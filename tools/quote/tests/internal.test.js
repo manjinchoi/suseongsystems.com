@@ -156,21 +156,37 @@ test('총괄: facts, the money block with its formulas, the cost block, the verd
   assert.equal(s.print.area.r2, rHead + 4);
 });
 
-test('총괄: a total set by hand is a figure, and the 조정 note names it', () => {
-  const quote = costQuote();
-  quote.pricing.adjust = { mode: 'manual', unit: 1000000, manualTotal: 19000000, label: '네고' };
-  const { sheet, wb } = build(quote);
-  const s = sheet('총괄');
-  const cell = (label) => getCell(s, rowOf(s, label), 1);
-  assert.deepEqual([cell('소계').f, cell('소계').v, getCell(s, rowOf(s, '소계'), 2).v], [null, 19000000, '직접 입력한 합계']);
-  assert.deepEqual([cell('조정').v, getCell(s, rowOf(s, '조정'), 2).v], [-547000, '직접 입력 (네고)']);
-  assert.deepEqual([cell('合計金額').f, cell('合計金額').v], [null, 19000000]);
-  assert.equal(cell('이익').v, 11120000);
-  assert.deepEqual(verifyWorkbook(wb), []);
-  quote.pricing.adjust = { mode: 'none', unit: 1000000, manualTotal: null, label: '조정' };
-  const none = build(quote).sheet('총괄');
-  assert.equal(getCell(none, rowOf(none, '조정'), 2).v, '조정 없음');
-  assert.equal(getCell(none, rowOf(none, '조정'), 1).v, 0);
+test('총괄: the money block adds up in every adjust mode; a total set by hand changes 조정, never 소계', () => {
+  const cases = [
+    // mode, manual total, 조정, 合計金額, note of the 조정 line
+    ['none', null, 0, 19547000, '조정 없음'],
+    ['round', null, 453000, 20000000, '백만원 반올림'],
+    ['floor', null, -547000, 19000000, '백만원 절사'],
+    ['ceil', null, 453000, 20000000, '백만원 올림'],
+    ['manual', 19000000, -547000, 19000000, '合計金額 직접 입력 (네고)'],
+    ['manual', 19600000, 53000, 19600000, '合計金額 직접 입력 (네고)'],
+    ['manual', null, 0, 19547000, '合計金額 직접 입력 (금액 없음)'],
+  ];
+  for (const [mode, manualTotal, adjustWon, totalWon, adjustNote] of cases) {
+    const quote = costQuote();
+    quote.pricing.adjust = { mode, unit: 1000000, manualTotal, label: '네고' };
+    const { sheet, wb, totals } = build(quote);
+    const s = sheet('총괄');
+    const what = `${mode} ${manualTotal}`;
+    const cell = (label) => getCell(s, rowOf(s, label), 1);
+    const note = (label) => getCell(s, rowOf(s, label), 2)?.v;
+    const [rDirect, rProfit, rSub, rAdj] = ['직접비', '기업이윤', '소계', '조정'].map((label) => rowOf(s, label));
+    assert.deepEqual([cell('소계').f, cell('소계').v, note('소계')], [`SUM(B${rDirect + 1}:B${rProfit + 1})`, 19547000, null],
+      what);
+    assert.equal(cell('직접비').v + cell('관리비').v + cell('기업이윤').v, cell('소계').v, what);
+    assert.deepEqual([cell('조정').f, cell('조정').v, note('조정')], [null, adjustWon, adjustNote], what);
+    assert.deepEqual([cell('合計金額').f, cell('合計金額').v, note('合計金額')],
+      [`B${rSub + 1}+B${rAdj + 1}`, totalWon, '부가가치세 별도'], what);
+    assert.equal(cell('合計金額').v - cell('소계').v, cell('조정').v, what);
+    assert.deepEqual([totals.totalWon, totals.sumWon, totals.adjustWon], [totalWon, 19547000, adjustWon], what);
+    assert.equal(cell('이익').v, totalWon - 7880000, what);
+    assert.deepEqual(verifyWorkbook(wb), [], what);
+  }
 });
 
 test('단가 근거표: one line per item and M/D row with the figures of the cost tab, and a SUM line', () => {

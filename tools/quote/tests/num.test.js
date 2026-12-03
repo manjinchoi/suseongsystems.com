@@ -44,6 +44,30 @@ test('parseMoney reads won amounts the way people type or paste them', () => {
   assert.equal(parseMoney('1000000000000000').reason, 'range');
 });
 
+test('commas and spaces are read only as thousands separators in their places', () => {
+  const decimals = [
+    ['1,234', 1234000], ['1,234,567.5', 1234567500], ['-1,000', -1000000], ['+1,000', 1000000],
+    ['12,345.678', 12345678], ['999,999.999', 999999999], ['１，２３４．５', 1234500], ['1 200', 1200000], ['1 234', 1234000],
+    ['１　２００', 1200000], ['- 1,000', -1000000], ['1,000.', 1000000], ['0', 0], ['0.5', 500], ['1234.5', 1234500],
+  ];
+  for (const [text, milli] of decimals) assert.deepEqual(parseDecimal(text), { ok: true, milli }, text);
+  const money = [
+    ['₩1,200원', 1200], ['1,234,567', 1234567], ['-1,000', -1000], ['￦１，２００', 1200], ['\\1,200', 1200],
+    ['1,200 원', 1200], [' 1 200 000 ', 1200000], ['999,999,999,999,999', MAX_WON], ['1,000.00', 1000],
+  ];
+  for (const [text, value] of money) assert.deepEqual(parseMoney(text), { ok: true, value }, text);
+  const refused = [
+    '1,5', '1,00', '12,34,567', '1,2345', ',123', '123,', '1,,234', '1, 234', '1 ,234', '0,123', '01,234', '1 5',
+    '1  200', '1,234 567', '1 234,567', '1.234,5', '1,234.5,6', '1,234,5678', ',', '1,234,',
+  ];
+  for (const text of refused) {
+    assert.deepEqual(parseDecimal(text), { ok: false, reason: 'nan' }, text);
+    assert.deepEqual(parseMoney(text), { ok: false, reason: 'nan' }, text);
+  }
+  assert.equal(parseMoney('1,000.5').reason, 'decimals', 'well-formed digits keep their own reason');
+  assert.equal(parseDecimal('1,234,567,890,123').reason, 'range');
+});
+
 test('formatInt and milliToText', () => {
   assert.equal(formatInt(1234567), '1,234,567');
   assert.equal(formatInt(-5), '-5');

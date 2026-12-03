@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { runChecks, canFinalize, ackKey } from '../../../quote/js/core/checks.js';
 import { computeTotals } from '../../../quote/js/core/calc.js';
 import { finalize, startRevision } from '../../../quote/js/core/revision.js';
-import { newGroup, newItemRow, newMdRow, newNoteRow } from '../../../quote/js/core/model.js';
+import { newGroup, newItemRow, newMdRow, newNoteRow, copyQuoteAsNew } from '../../../quote/js/core/model.js';
 import { sampleQuote, sampleSettings } from './helpers.js';
 
 const GROUPS = ['필수 항목', '수량·단가', '합계', '원가', '근거', '문구', '유출 방지', '출력', '직접 확인', '개정'];
@@ -285,6 +285,62 @@ test('row.priceUnit: a price that is not whole thousands while the detail sheet 
   none(run(q), 'row.priceUnit');
 });
 
+test('row.amountRound: quantity x a whole-천원 price that is not whole thousands is rounded on the 천원 sheet', () => {
+  const q = sampleQuote();
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 2500, price: 3000 });
+  let checks = run(q);
+  let check = one(checks, 'row.amountRound');
+  assert.equal(check.level, 'warn');
+  assert.equal(check.group, '수량·단가');
+  assert.equal(check.resolve, 'ack');
+  assert.equal(check.title, '2-2 구동부 재조립 — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (7.5 → 8천원)');
+  assert.equal(check.detail, '수량 2.5 × 단가 3,000원 = 7,500원 → 내역서 8천원');
+  assert.deepEqual(check.target, { tab: 'items', groupId: 'g2', rowId: 'r4', field: 'qty' });
+  none(checks, 'row.priceUnit');
+  one(checks, 'pass.amounts');
+  const ackedQuote = acked(q, check);
+  assert.equal(one(run(ackedQuote), 'row.amountRound').acked, true);
+  rowOf(ackedQuote, 'r4').qtyMilli = 3500;
+  const moved = one(run(ackedQuote), 'row.amountRound');
+  assert.equal(moved.title, '2-2 구동부 재조립 — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (10.5 → 11천원)');
+  assert.equal(moved.acked, false, 'new figures need a new acknowledgement');
+
+  // rounding down, digit groups, an M/D row (its decimals are in the days) and a negative quantity
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 2001, price: 1150000 });
+  check = one(run(q), 'row.amountRound');
+  assert.equal(check.title, '2-2 구동부 재조립 — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (2,301.15 → 2,301천원)');
+  assert.equal(check.detail, '수량 2.001 × 단가 1,150,000원 = 2,301,150원 → 내역서 2,301천원');
+  const md = sampleQuote();
+  Object.assign(rowOf(md, 'r1'), { people: 1, daysMilli: 125 });
+  check = one(run(md), 'row.amountRound');
+  assert.equal(check.title, '1-1 기구 설계 — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (37.5 → 38천원)');
+  assert.equal(check.detail, '수량 0.125 × 단가 300,000원 = 37,500원 → 내역서 38천원');
+  assert.deepEqual(check.target, { tab: 'items', groupId: 'g1', rowId: 'r1', field: 'days' });
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: -2500, price: 3000 });
+  assert.equal(one(run(q), 'row.amountRound').title,
+    '2-2 구동부 재조립 — 수량×단가가 천원 단위로 떨어지지 않아 금액을 반올림합니다 (-7.5 → -8천원)');
+
+  // no warning: whole thousands, a price that row.priceUnit reports, an amount that row.zero reports, the 원 sheet
+  for (const [qtyMilli, price] of [[2500, 1150000], [250, 4000], [1000, 6400], [2000, 0], [null, 3000]]) {
+    Object.assign(rowOf(q, 'r4'), { qtyMilli, price });
+    none(run(q), 'row.amountRound');
+  }
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 1500, price: 1001000 });
+  one(run(q), 'row.amountRound');
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 1500, price: 1000500 });
+  checks = run(q);
+  one(checks, 'row.priceUnit');
+  none(checks, 'row.amountRound');
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 1, price: 300000 });
+  checks = run(q);
+  one(checks, 'row.zero');
+  none(checks, 'row.amountRound');
+  Object.assign(rowOf(q, 'r4'), { qtyMilli: 2500, price: 3000 });
+  q.pricing.detailUnit = 1;
+  none(run(q), 'row.amountRound');
+  none(run(sampleQuote()), 'row.amountRound');
+});
+
 test('row.dupPrice: one warning per name + spec with different prices', () => {
   const q = sampleQuote();
   q.groups[1].rows.push(
@@ -363,6 +419,44 @@ test('total.manualAbove: a total typed by hand above the sum', () => {
   none(checks, 'total.roundedUp');
   q.pricing.adjust.manualTotal = 19000000;
   none(run(q), 'total.manualAbove');
+});
+
+test('total.manualEmpty: a total to be typed by hand without an amount; resolve fix, never acknowledged', () => {
+  const q = sampleQuote();
+  q.pricing.adjust = { ...q.pricing.adjust, mode: 'manual', manualTotal: null };
+  const checks = run(q);
+  const check = one(checks, 'total.manualEmpty');
+  assert.equal(check.level, 'error');
+  assert.equal(check.group, '합계');
+  assert.equal(check.resolve, 'fix');
+  assert.equal(check.target, null, 'the adjust editor, like the other total checks');
+  assert.equal(check.title, '合計金額을 직접 입력하도록 되어 있는데 금액이 비어 있습니다');
+  assert.equal(check.detail, '지금은 소계 19,547,000원이 그대로 合計金額으로 나갑니다. 금액을 넣거나 조정 방식을 바꾸세요');
+  none(checks, 'total.manualAbove');
+  const again = run(acked(q, check, '사유를 적어도'));
+  assert.equal(one(again, 'total.manualEmpty').acked, false);
+  assert.ok(canFinalize(again).blockers.some((blocker) => blocker.id === 'total.manualEmpty'));
+  for (const manualTotal of [19000000, 0]) {
+    q.pricing.adjust.manualTotal = manualTotal;
+    none(run(q), 'total.manualEmpty');
+  }
+  for (const mode of ['round', 'floor', 'ceil', 'none']) {
+    const other = sampleQuote();
+    other.pricing.adjust = { ...other.pricing.adjust, mode, manualTotal: null };
+    none(run(other), 'total.manualEmpty');
+  }
+});
+
+test('total.manualEmpty: a quote copied as new keeps the manual mode but not the amount', () => {
+  const q = sampleQuote();
+  q.pricing.adjust = { ...q.pricing.adjust, mode: 'manual', manualTotal: 19000000 };
+  none(run(q), 'total.manualEmpty');
+  const copy = copyQuoteAsNew(q, { userName: '작성자', now: new Date(AT) });
+  assert.equal(copy.pricing.adjust.mode, 'manual');
+  assert.equal(copy.pricing.adjust.manualTotal, null);
+  const check = one(run(copy), 'total.manualEmpty');
+  assert.equal(check.detail, '지금은 소계 19,547,000원이 그대로 合計金額으로 나갑니다. 금액을 넣거나 조정 방식을 바꾸세요');
+  assert.equal(canFinalize(run(copy)).ok, false);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

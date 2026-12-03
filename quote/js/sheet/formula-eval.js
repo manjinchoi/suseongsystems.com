@@ -23,8 +23,11 @@
 //   number at 15 significant digits and then round that decimal number exactly (half away from zero, up or down),
 //   and & writes numbers with those 15 digits. A fixed small nudge before rounding would not do: it is too small
 //   for large amounts (2,684,387,500 x 0.7 / 100 is 18790712.499999996) and it would push ROUNDUP of an exact
-//   multiple one step up. Whenever the exact result has at most 15 significant digits - every amount of this app
-//   has - the outcome equals exact integer arithmetic (core/num.js: mulDivRound, roundToUnit).
+//   multiple one step up. Whenever the exact result has at most 15 significant digits, the outcome equals exact
+//   integer arithmetic (core/num.js: mulDivRound, roundToUnit). Not every amount of this app is that short: a row
+//   amount of 10^12 won or more with a quantity of three decimals needs 16 or more digits (1,234,567,890,123.499),
+//   and its 15-digit value can round to the other whole number (Excel works with the same 15 digits). verifyWorkbook
+//   then reports the cell.
 
 const MAX_ROW = 1048575;            // last row and last column of a worksheet, 0-based (XFD1048576)
 const MAX_COL = 16383;

@@ -501,6 +501,26 @@ test('rowsFromPaste: prices are pasted in the detail unit and returned in won, e
   assert.equal(won.rows[0].price, 6400000);
 });
 
+test('rowsFromPaste: a comma that is not a thousands separator makes the number unreadable', () => {
+  for (const text of ['1,5', '1,00', '12,34,567', '1,2345', ',123', '123,']) {
+    assert.deepEqual(one([text], 'qty'), { rows: [], layout: 'screen', warnings: [`1행: 수량 "${text}"를 읽지 못했습니다`],
+      fields: [] }, text);
+    assert.deepEqual(one([text], 'price').warnings, [`1행: 단가 "${text}"를 읽지 못했습니다`], text);
+    assert.deepEqual(one([text], 'price', WON).warnings, [`1행: 단가 "${text}"를 읽지 못했습니다`], text);
+    assert.deepEqual(one([`${text}EA`], 'qty').warnings, [`1행: 수량 "${text}EA"를 읽지 못했습니다`], text);
+  }
+  // what Excel puts on the clipboard (its own digit groups) still reads
+  assert.equal(one(['1,234'], 'qty').rows[0].qtyMilli, 1234000);
+  assert.equal(one(['1,234EA'], 'qty').rows[0].qtyMilli, 1234000);
+  assert.equal(one(['1,234,567'], 'price', WON).rows[0].price, 1234567);
+  assert.equal(one(['1,234,567'], 'price').rows[0].price, 1234567000);
+  const block = rowsFromPaste([['분리', '1식', '1', '1,234,567', '1,234,567', ''],
+    ['보강', 'SS400', '1,000', '1,500', '1,500,000', '']], 'name', WON);
+  assert.equal(block.layout, 'standard');
+  assert.deepEqual(block.rows.map((row) => [row.qtyMilli, row.price]), [[1000, 1234567], [1000000, 1500]]);
+  assert.deepEqual(block.warnings, []);
+});
+
 test('rowsFromPaste keeps formula-like text as plain text and cleans control characters', () => {
   const p = one(['=SUM(A1:A3)', '+82-10', '-5', '@x', '', '=HYPERLINK("http://example.invalid")'], 'name');
   assert.deepEqual(p.warnings, []);

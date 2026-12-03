@@ -374,9 +374,68 @@ test('detail unit won', () => {
   assert.equal(C(c, 'H16').v, 4800000);
   assert.equal(C(d, 'E4').v, 300000);
   assert.deepEqual(C(d, 'E4').s.fmt, { k: 'int' });
+  assert.equal(C(d, 'F4').f, 'E4*D4', 'a whole quantity needs no rounding');
   assert.equal(C(d, 'F4').v, 3000000);
   assert.equal(C(d, 'F13').f, 'F12');
   assert.equal(C(d, 'F13').v, 17770000);
+  assert.deepEqual(verifyWorkbook(w), []);
+});
+
+test('detail unit won: a decimal quantity is rounded on its exact thousandths', () => {
+  const won = (qtyMilli, price) => build(oneGroup(
+    [newItemRow({ id: 'a', name: '시험 품목 A', qtyMilli, unit: '대', price })],
+    { detailUnit: 1, mgmtRate: 0, profitRate: 0, adjust: { mode: 'none', unit: 1000, manualTotal: null, label: '조정' } },
+  ));
+  // 2.3 x 2,690,000,005 = 6,187,000,011.5 exactly, and the binary product of the two cells lies just below the half
+  assert.ok(2.3 * 2690000005 < 6187000011.5);
+  const tie = won(2300, 2690000005);
+  assert.equal(C(tie.detail, 'F4').f, 'ROUND(E4*ROUND(D4*1000,0)/1000,0)');
+  assert.equal(C(tie.detail, 'F4').v, 6187000012);
+  assert.equal(C(tie.detail, 'D4').v, 2.3);
+  assert.equal(C(tie.detail, 'E4').v, 2690000005);
+  assert.equal(C(tie.cover, 'H32').v, 6187000012);
+  assert.equal(C(tie.cover, 'B12').v, '合計金額 : 6,187,000,012원정(VAT별도)');
+  assert.deepEqual(verifyWorkbook(tie.wb), []);
+  // small ties, ordinary values and three decimals: every cached value is the exact amount rounded half up
+  for (const [qtyMilli, price, amount] of [
+    [2500, 3, 8], [1500, 333, 500], [2500, 401, 1003], [700, 45000, 31500], [2300, 25, 58], [125, 4, 1],
+    [333, 1501, 500], [999, 999999, 998999], [1, 499, 0], [1, 500, 1], [12345, 2690000005, 33208050062],
+    [4294967, 1001, 4299262],
+  ]) {
+    const { wb: w, detail: d } = won(qtyMilli, price);
+    assert.equal(C(d, 'F4').f, 'ROUND(E4*ROUND(D4*1000,0)/1000,0)', `${qtyMilli / 1000} x ${price}`);
+    assert.equal(C(d, 'F4').v, amount, `${qtyMilli / 1000} x ${price}`);
+    assert.deepEqual(verifyWorkbook(w), [], `${qtyMilli / 1000} x ${price}`);
+  }
+  // 천원 keeps the two-step rounding of the product
+  const thousand = build(oneGroup([newItemRow({ id: 'a', name: '시험 품목 A', qtyMilli: 2300, unit: '대', price: 25000 })]));
+  assert.equal(C(thousand.detail, 'F4').f, 'ROUND(ROUND(E4*D4,6),0)');
+  assert.equal(C(thousand.detail, 'F4').v, 58);
+});
+
+test('detail unit won: ties at and above 2^32 won agree with the exact amount', () => {
+  // exact halves k + 0.5 between 2^31 and 2^41 won, each with a quantity of three decimals
+  const rows = [];
+  const expected = [];
+  for (let i = 0; rows.length < 40; i += 1) {
+    const qtyMilli = 1001 + 37 * i;
+    if (qtyMilli % 1000 === 0) continue;
+    const target = 2 ** (31 + (i % 10)) + 12345 * i;
+    const near = Math.round((target * 1000) / qtyMilli);
+    let price = null;
+    for (let k = 0; k < 1000 && price === null; k += 1) {
+      if ((BigInt(qtyMilli) * BigInt(near + k)) % 1000n === 500n) price = near + k;
+    }
+    if (price === null) continue;     // this quantity has no exact half
+    rows.push(newItemRow({ id: `t${i}`, name: `시험 품목 ${i}`, qtyMilli, unit: 'EA', price }));
+    expected.push(Number((BigInt(qtyMilli) * BigInt(price) + 500n) / 1000n));
+  }
+  const { wb: w, detail: d, totals } = build(oneGroup(rows, { detailUnit: 1 }));
+  assert.deepEqual(totals.groups[0].rows.map((line) => line.amountUnits), expected);
+  rows.forEach((row, i) => {
+    assert.equal(C(d, `F${4 + i}`).f, `ROUND(E${4 + i}*ROUND(D${4 + i}*1000,0)/1000,0)`);
+    assert.equal(C(d, `F${4 + i}`).v, expected[i]);
+  });
   assert.deepEqual(verifyWorkbook(w), []);
 });
 

@@ -15,15 +15,24 @@ function toAscii(text) {
     .replace(/[−‒–—﹣]/g, '-');
 }
 
+// A sign, the whole part and the decimals. Commas and white space are taken only as thousands separators: the whole
+// part is plain digits, or 1-3 digits (no leading 0) followed by groups of exactly three, all set off by commas or all
+// by single spaces. '1,5', '1,00', '12,34,567', '1,2345', ',123' and '123,' are not numbers.
+const NUMBER_TEXT = /^([+-]?)\s*(\d*|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?:\s\d{3})+)(?:\.(\d*))?$/;
+
 function splitNumber(text) {
-  const s = toAscii(text).replace(/[\s,]/g, '');
+  const s = toAscii(text).trim();
   if (s === '') return { empty: true };
-  const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(s);
+  const m = NUMBER_TEXT.exec(s);
   if (!m || (m[2] === '' && (m[3] === undefined || m[3] === ''))) return { nan: true };
-  return { neg: m[1] === '-', int: m[2].replace(/^0+(?=\d)/, '') || '0', frac: (m[3] || '').replace(/0+$/, '') };
+  const int = m[2].replace(/[\s,]/g, '');
+  return { neg: m[1] === '-', int: int.replace(/^0+(?=\d)/, '') || '0', frac: (m[3] || '').replace(/0+$/, '') };
 }
 
-/** Quantity or rate text -> integer milli-units. */
+/**
+ * Quantity or rate text -> integer milli-units. Thousands separators (commas, or spaces) only between groups of three
+ * digits: '1,234.5' is read, '1,5' is reason 'nan'.
+ */
 export function parseDecimal(text, maxDecimals = 3) {
   const p = splitNumber(text);
   if (p.empty) return { ok: false, reason: 'empty' };
@@ -35,7 +44,10 @@ export function parseDecimal(text, maxDecimals = 3) {
   return { ok: true, milli: p.neg && abs !== 0 ? -abs : abs };
 }
 
-/** Money text -> integer won. Accepts thousands separators, spaces, a won sign or "원", full-width digits. */
+/**
+ * Money text -> integer won. Accepts thousands separators (commas, or spaces, between groups of three digits), a won
+ * sign or "원", full-width digits.
+ */
 export function parseMoney(text) {
   const cleaned = toAscii(text).replace(/[₩￦\\]/g, '').replace(/원\s*$/, '');
   const p = splitNumber(cleaned);
