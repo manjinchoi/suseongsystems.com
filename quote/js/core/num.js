@@ -10,8 +10,8 @@ const EXCEL_EPOCH = Date.UTC(1899, 11, 30);
 /** Full-width forms, odd minus signs and currency marks typed or pasted by users -> plain ASCII. */
 function toAscii(text) {
   return String(text ?? '')
-    .replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/　/g, ' ')
+    .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, ' ')
     .replace(/[−‒–—﹣]/g, '-');
 }
 

@@ -405,7 +405,7 @@ test('normaliseSettings coerces types instead of trusting the file', () => {
   assert.deepEqual(s.defaults, { validity: '30', payment: '', delivery: '', place: '귀사 공장', notes: ['a', '5', ''] });
   assert.deepEqual(s.mdRates, [{ name: '기본', price: 300000 }, { name: '', price: 250000 }, { name: '무상', price: 0 }]);
   assert.deepEqual(s.units, ['식', 'EA', '7']);
-  assert.deepEqual(s.thresholds, { ok: null, floor: 88.5, max: 120 });
+  assert.deepEqual(s.thresholds, { ok: null, floor: 88.5, max: 100 }, 'the cost limit is fixed at 100 whatever the file says');
   assert.deepEqual(s.internalTerms, ['원가', '마진']);
   assert.deepEqual(s.partnerNames, []);
   assert.equal(s.approver, '확정자');
@@ -1383,7 +1383,10 @@ test('copyQuoteAsNew makes a fresh draft whose prices must be checked again', ()
     createdAt: now.toISOString(), createdBy: '작성자', savedAt: null, savedBy: null, status: 'draft', rev: 0,
   });
   assert.deepEqual(copy.header, { ...original.header, date: '2027-01-15' });
-  assert.deepEqual(copy.pricing, original.pricing);
+  const { adjust: copiedAdjust, ...copiedRest } = copy.pricing;
+  const { adjust: originalAdjust, ...originalRest } = original.pricing;
+  assert.deepEqual(copiedRest, originalRest);
+  assert.deepEqual(copiedAdjust, { ...originalAdjust, manualTotal: null }, 'a negotiated total is not carried into a new quote');
   assert.deepEqual(copy.notes, original.notes);
   assert.deepEqual([copy.acks, copy.revisions, copy.importInfo], [{}, [], null]);
   assert.deepEqual(copy.manualChecks, { drawingQty: null, printCheck: null });
@@ -1522,7 +1525,7 @@ test('isQuoteFile looks only at the format marker', () => {
 
 test('normaliseText: NFC, trimmed, inner whitespace collapsed', () => {
   assert.equal(normaliseText(' 지지  프레임 '), '지지 프레임');
-  assert.equal(normaliseText('a\t\tb\r\nc 　d'), 'a b c d');
+  assert.equal(normaliseText('a\t\tb\r\nc\u00a0\u3000d'), 'a b c d');
   assert.equal(normaliseText('지지'.normalize('NFD')), '지지');
   assert.equal(normaliseText('지지'.normalize('NFD')).length, 2);
   assert.equal(normaliseText('SS400 □100'), 'SS400 □100');
@@ -1556,4 +1559,50 @@ test('quoteSummary: the facts the list shows', () => {
     id: 'q2', customer: '테스트산업(주)', project: '조립라인 컨베이어 이설 공사', date: '2026-12-03', status: 'final', rev: 1,
     totalWon: 19000000, savedAt: '2026-12-10T02:00:00.000Z', savedBy: '확정자',
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// review R1-model
+
+test('copyQuoteAsNew clears a manual total so the copy follows its own items', () => {
+  const q = sampleQuote();
+  q.pricing.adjust = { mode: 'manual', unit: 1000000, manualTotal: 19000000, label: '네고' };
+  const copy = copyQuoteAsNew(q, { userName: '작성자', now: new Date(2027, 0, 15, 9) });
+  assert.deepEqual(copy.pricing.adjust, { mode: 'manual', unit: 1000000, manualTotal: null, label: '네고' });
+  assert.equal(q.pricing.adjust.manualTotal, 19000000, 'the original keeps its amount');
+  const plain = sampleQuote();
+  assert.deepEqual(copyQuoteAsNew(plain, { userName: '작성자', now: new Date(2027, 0, 15, 9) }).pricing, plain.pricing);
+});
+
+test('matchKey ignores characters that cannot be seen', () => {
+  const clean = matchKey('지지 프레임 보강', 'SS400 □100', 'EA');
+  for (const ch of ['\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u200e', '\u200f', '\ufeff']) {
+    assert.equal(matchKey('지지 프레임 보강' + ch, 'SS400 □100', 'EA'), clean, `trailing U+${ch.codePointAt(0).toString(16)}`);
+    assert.equal(matchKey('지지 프레' + ch + '임 보강', 'SS400 □100', 'E' + ch + 'A'), clean, `inside U+${ch.codePointAt(0).toString(16)}`);
+  }
+  assert.equal(normaliseText('가상\u200b 부품\ufeff B'), '가상 부품 B');
+});
+
+test('normaliseSettings keeps the cost limit at 100 and rejects rates that overflow', () => {
+  for (const max of [250, 1e9, 50, 0.5, 0, -1, '120']) {
+    const r = normaliseSettings({ ...sampleSettings(), thresholds: { ok: 78, floor: 88, max } });
+    assert.equal(r.ok, true);
+    assert.equal(r.settings.thresholds.max, 100, `max ${max}`);
+  }
+  for (const big of [1e306, -1e306, 1.79e308]) {
+    const r = normaliseSettings({ ...sampleSettings(), rates: { mgmt: big, profit: 7 } });
+    assert.equal(r.ok, true);
+    assert.equal(r.settings.rates.mgmt, null, `rate ${big}`);
+    assert.equal(r.settings.rates.profit, 7);
+  }
+});
+
+test('normaliseSettings de-duplicates long name lists in linear time', () => {
+  const names = Array.from({ length: 50000 }, (_, i) => `협력 가상 ${i}`);
+  const started = performance.now();
+  const r = normaliseSettings({ ...sampleSettings(), partnerNames: [...names, ...names] });
+  const ms = performance.now() - started;
+  assert.equal(r.ok, true);
+  assert.equal(r.settings.partnerNames.length, 50000);
+  assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
 });

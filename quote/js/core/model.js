@@ -248,13 +248,19 @@ export function newId() {
   return id;
 }
 
+/** Characters that cannot be seen (soft hyphen, zero-width space, direction marks, word joiner, BOM). */
+const INVISIBLE = /[\u00ad\u200b\u200e\u200f\u2060\ufeff]/g;
+/** Joiners: kept in text (they build emoji such as a family), ignored when names are compared. */
+const JOINERS = /[\u200c\u200d]/g;
+
 /**
- * Text as it is compared: Unicode NFC, trimmed, every run of whitespace turned into one space.
+ * Text as it is compared: Unicode NFC, invisible characters removed, trimmed, every run of whitespace turned into
+ * one space.
  * @param {*} s
  * @returns {string}
  */
 export function normaliseText(s) {
-  return looseText(s).normalize('NFC').replace(/\s+/g, ' ').trim();
+  return looseText(s).normalize('NFC').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -266,7 +272,7 @@ export function normaliseText(s) {
  */
 export function matchKey(name, spec, unit) {
   return [name, spec, unit]
-    .map((part) => normaliseText(part).toLowerCase().replaceAll('\u0001', ''))
+    .map((part) => normaliseText(part).replace(JOINERS, '').toLowerCase().replaceAll('\u0001', ''))
     .join('\u0001');
 }
 
@@ -326,9 +332,13 @@ export function settingsProblems(settings) {
 /** Trimmed, non-empty, de-duplicated names (units, internal terms, partner names). */
 function nameList(list) {
   const names = [];
+  const seen = new Set();
   for (const entry of list) {
     const name = looseText(entry).trim();
-    if (name !== '' && !names.includes(name)) names.push(name);
+    if (name !== '' && !seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
   }
   return names;
 }
@@ -344,7 +354,10 @@ function readSettings(obj) {
   const rates = isRecord(obj.rates) ? obj.rates : {};
   const defaults = isRecord(obj.defaults) ? obj.defaults : {};
   const thresholds = isRecord(obj.thresholds) ? obj.thresholds : {};
-  const rate = (value) => (typeof value === 'number' && Number.isFinite(value) ? roundRate(value) : null);
+  const rate = (value) => {
+    const rounded = typeof value === 'number' && Number.isFinite(value) ? roundRate(value) : NaN;
+    return Number.isFinite(rounded) ? rounded : null;
+  };
   const names = (value, fallback) => (Array.isArray(value) ? nameList(value) : fallback);
   const noteLines = Array.isArray(defaults.notes)
     ? defaults.notes.filter((line) => ['string', 'number', 'boolean'].includes(typeof line)).map(String)
@@ -377,9 +390,7 @@ function readSettings(obj) {
     thresholds: {
       ok: finiteOrNull(thresholds.ok),
       floor: finiteOrNull(thresholds.floor),
-      max: typeof thresholds.max === 'number' && Number.isFinite(thresholds.max) && thresholds.max > 0
-        ? thresholds.max
-        : base.thresholds.max,
+      max: base.thresholds.max,   // fixed: code only knows "cost ratio above 100 % = error"
       ...extras(thresholds, THRESHOLD_KEYS),
     },
     internalTerms: names(obj.internalTerms, base.internalTerms),
@@ -969,7 +980,8 @@ export function sourceLabelOf(quote) {
 
 /**
  * A new draft with the content of an existing quote ("복사해서 새 견적"). Header texts, pricing, notes, risks,
- * row costs and references are kept; the date becomes today. Status, revision, history, check records and
+ * row costs and references are kept, except a negotiated (manual) total, which belongs to the old job: it is
+ * cleared so that the new total follows its own items; the date becomes today. Status, revision, history, check records and
  * import facts start afresh, and the quote, its groups, rows and risks get new ids. Every item or M/D row
  * that has a price becomes basis 'estimated' with recheck on and the original quote as its source, because a
  * price from another project must be worked out again. The original is not changed.
@@ -999,6 +1011,9 @@ export function copyQuoteAsNew(quote, { userName, now = new Date(), sourceLabel 
     id: newId(),
     meta: newMeta(userName, now),
     header: { ...original.header, date: todayLocalISO(now) },
+    pricing: isRecord(original.pricing) && isRecord(original.pricing.adjust)
+      ? { ...original.pricing, adjust: { ...original.pricing.adjust, manualTotal: null } }
+      : original.pricing,
     groups: list(original.groups).map((group) => ({ ...group, id: newId(), rows: list(group.rows).map(copyRow) })),
     risks: list(original.risks).map((risk) => ({ ...risk, id: newId() })),
     acks: {},

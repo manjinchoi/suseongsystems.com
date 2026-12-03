@@ -51,7 +51,7 @@ test('textWidthPx: every character class has the width of the model', () => {
 
 test('textWidthPx: Hangul, Hanja, kana, full-width forms and the symbols Korean fonts draw full width count one em', () => {
   const wide = [
-    '가', '힣', 'ㄱ', 'ㅏ', '見', '積', '書', '貴', '中', 'あ', 'ア', '、', '。', '　', 'Ａ', '１', '（', '￦',
+    '가', '힣', 'ㄱ', 'ㅏ', '見', '積', '書', '貴', '中', 'あ', 'ア', '、', '。', '\u3000', 'Ａ', '１', '（', '￦',
     '▷', '※', '□', '○', '●', '→', '①', '㈜', '㎡', '㎜', '℃', '…', '—',
   ];
   for (const ch of wide) assert.equal(textWidthPx(ch, 7.5), 10, `wide ${ch}`);
@@ -61,7 +61,7 @@ test('textWidthPx: Hangul, Hanja, kana, full-width forms and the symbols Korean 
 });
 
 test('textWidthPx: other scripts and Latin-1 signs count 0.62 em, an emoji one em per code point', () => {
-  for (const ch of ['é', '×', '·', '²', '°', '±', 'φ', 'Φ', 'ø', 'μ', 'Ж', ' ']) {
+  for (const ch of ['é', '×', '·', '²', '°', '±', 'φ', 'Φ', 'ø', 'μ', 'Ж', '\u00a0']) {
     assert.equal(textWidthPx(ch, 7.5), 6.2, `other ${ch}`);
   }
   assert.equal(textWidthPx('😀', 7.5), 10); // one character although it is two UTF-16 units
