@@ -130,11 +130,15 @@
     break-after: auto;
   }
 
+  /* contain: strict makes the page one unbreakable block. Without it the browser splits the table of a page drawn
+     smaller (scale < 1) where the table would end at full size, moves the rows below that point to a next
+     page, and the page frame cuts them off: rows missing from the PDF. */
   .paper-page {
     width: 210mm;
     height: 297mm;
     outline: none !important;
     transform: none !important;
+    contain: strict;
   }
 
   .paper-root,

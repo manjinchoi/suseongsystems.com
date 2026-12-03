@@ -7,6 +7,7 @@
 // paper-detail.png, paper-probe.png and paper.pdf. All names and amounts are invented.
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { launch, ROOT } = require('./lib.cjs');
 
@@ -24,6 +25,22 @@ function pdfPages(buffer) {
     pages.push(box ? { w: Number(box[3]) - Number(box[1]), h: Number(box[4]) - Number(box[2]) } : null);
   }
   return pages;
+}
+
+/** The pdftotext command when it is installed (poppler-utils), else null. */
+function pdfTextTool() {
+  const found = spawnSync('pdftotext', ['-v'], { encoding: 'utf8' });
+  return found.error ? null : 'pdftotext';
+}
+
+/**
+ * The text of every page of a PDF file, in page order (pdftotext ends every page with a form feed). In the order
+ * the page draws it (-raw), so that the lines of a wrapped cell stay together.
+ */
+function pdfPageTexts(file) {
+  const out = spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', file, '-'], { encoding: 'utf8' });
+  if (out.status !== 0) throw new Error(`pdftotext failed: ${out.stderr}`);
+  return out.stdout.split('\f');
 }
 
 (async () => {
@@ -191,16 +208,33 @@ function pdfPages(buffer) {
   check('the 150-row sheet draws within 1.5 s', took < 1500, `${Math.round(took)} ms`);
 
   // ---- print to PDF, in a plain page and inside a scrolling application frame
+  const textTool = pdfTextTool();
+  if (!textTool) process.stdout.write('skip print: every row on its PDF page — pdftotext (poppler-utils) is not installed\n');
   for (const frame of ['plain', 'app']) {
     await show({ book: 'both', frame, zoom: 'fit', width: null });
     await page.evaluate(() => document.documentElement.classList.add('printing'));
     await page.emulateMedia({ media: 'print' });
     const pdf = await page.pdf({ format: 'A4', printBackground: true });
-    if (frame === 'plain') fs.writeFileSync(path.join(t.outDir, 'paper.pdf'), pdf);
+    const pdfFile = path.join(t.outDir, frame === 'plain' ? 'paper.pdf' : 'paper-app.pdf');
+    fs.writeFileSync(pdfFile, pdf);
     const pages = pdfPages(pdf);
     equal(`${frame} frame: one PDF page per paper page`, pages.length, await domPages());
     check(`${frame} frame: every PDF page is A4`, pages.every((p) => p && Math.abs(p.w - 595.3) < 3 && Math.abs(p.h - 841.9) < 3),
       JSON.stringify(pages));
+    if (textTool) {
+      // A page drawn smaller (scale < 1) must still print every row it shows: the browser must not move the rows
+      // that would lie below the page at full size to a next page (where the page frame cuts them off).
+      const printed = pdfPageTexts(pdfFile);
+      const shown = await page.$$eval('.paper-page', (els) => els.map((el) => [...el.querySelectorAll('.paper-cell')]
+        .map((cell) => cell.textContent.normalize('NFKC').replace(/\s+/g, '')).filter((text) => text !== '')));
+      const missing = [];
+      shown.forEach((texts, i) => {
+        const pageText = (printed[i] ?? '').normalize('NFKC').replace(/\s+/g, '');
+        for (const text of texts) if (!pageText.includes(text)) missing.push(`page ${i + 1}: ${text}`);
+      });
+      check(`${frame} frame: every cell of every page is on its PDF page`, missing.length === 0,
+        `${missing.length} missing, e.g. ${missing.slice(0, 4).join(' | ')}`);
+    }
     const printedHead = await page.$eval('[data-test="head"]', (el) => getComputedStyle(el).display);
     equal(`${frame} frame: what is not the paper view is not printed`, printedHead, 'none');
     await page.emulateMedia({ media: 'screen' });
