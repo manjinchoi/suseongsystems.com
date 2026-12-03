@@ -5,7 +5,7 @@ import { FORMAT, VERSION, SETTINGS_FORMAT, newItemRow, newMdRow } from '../../..
 const NOTE_MD = '▷ 인건비는 M/D(투입 인원 × 작업 일수) 기준이며 단가는 {M/D단가}원/일입니다.';
 const NOTE_VAT = '▷ 부가가치세 별도';
 
-// The same list as UNIT_DEFAULTS in quote/js/config.js (model.test.js keeps the two equal).
+// The same list as UNIT_DEFAULTS in quote/js/core/labels.js (model.test.js keeps the two equal).
 const UNITS = ['식', 'SET', 'EA', 'M/D', '대', '개', '조', 'M', 'm²', 'kg', 'ton', 'Lot', '회', '면', '본', '매'];
 
 /**

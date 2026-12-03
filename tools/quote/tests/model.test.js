@@ -6,8 +6,8 @@ import {
   normaliseText, matchKey, quoteSummary, sourceLabelOf,
 } from '../../../quote/js/core/model.js';
 import { todayLocalISO } from '../../../quote/js/core/num.js';
-import { LABELS, HEADER_FIELDS, COST_PART_KEYS } from '../../../quote/js/core/labels.js';
-import { COMPANY_PUBLIC, UNIT_DEFAULTS } from '../../../quote/js/config.js';
+import { LABELS, HEADER_FIELDS, COST_PART_KEYS, UNIT_DEFAULTS } from '../../../quote/js/core/labels.js';
+import { COMPANY_PUBLIC } from '../../../quote/js/config.js';
 import { sampleQuote, sampleSettings } from './helpers.js';
 
 const NOTE_MD = '▷ 인건비는 M/D(투입 인원 × 작업 일수) 기준이며 단가는 {M/D단가}원/일입니다.';
