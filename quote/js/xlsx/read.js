@@ -1,7 +1,7 @@
 // Reads an .xlsx file into plain values: for every worksheet its cells (value, formula text, number format), its
 // merges and its pictures. Nothing is calculated — a formula comes back as text next to the result the file cached.
 // Whatever is wrong with a file ends in an XlsxError with a Korean message; no other error leaves this module.
-import { unzipSync, strFromU8 } from '../vendor/fflate.js';
+import { Inflate, strFromU8 } from '../vendor/fflate.js';
 import { toDateSerial } from '../core/num.js';
 import { XlsxError, parseXml, scanXml } from './xml.js';
 
@@ -20,6 +20,27 @@ const MAX_COLS = 16_384;
 const MAX_ENTRIES = 65_535;      // what a classic zip directory can list; a workbook has a few dozen entries
 const DATE_1904_SHIFT = 1462;    // a workbook that counts days from 1904 is this many days behind the usual count
 const SECONDS_PER_DAY = 86_400;
+
+// The zip format (PKWARE APPNOTE): record signatures, the ZIP64 extra field, the UTF-8 name flag, packing methods.
+const ZIP_END = 0x06054B50;
+const ZIP64_LOCATOR = 0x07064B50;
+const ZIP64_END = 0x06064B50;
+const ZIP_DIRECTORY_RECORD = 0x02014B50;
+const ZIP_LOCAL_HEADER = 0x04034B50;
+const ZIP64_EXTRA = 0x0001;
+const ZIP_UTF8_NAME = 0x0800;
+const ZIP_ALL_ONES = 0xFFFFFFFF;  // a size or offset given in the ZIP64 extra field instead
+const ZIP_STORED = 0;
+const ZIP_DEFLATED = 8;
+const ZIP_MAX_COMMENT = 0xFFFF;
+// Packed data is inflated in pieces of at most this size: one piece of the most compressible data unpacks to about
+// 1000 times its size, so a part that unpacks to more than it declared is stopped after at most ~17 MB of extra
+// work. The first pieces of a part are smaller (1, 2, 4, 8 KiB), which finds out a part declared small sooner.
+const INFLATE_PIECE = 16 * 1024;
+const INFLATE_FIRST_PIECE = 1024;
+// DEFLATE gives output before this much input has gone in (a stored block holds at most 65,535 bytes); more input
+// without output is data after the end of the stream, or no stream a packer writes.
+const INFLATE_MAX_STALL = 0x10000 + 2 * INFLATE_PIECE;
 
 // Number formats that have an id but no text in the file (ECMA-376 Part 1, 18.8.30). Ids that mean something else in
 // every language (5-8, 27-36, 41-44, 50-58) are listed as Korean Excel shows them; 14 and 22 as Excel displays them.
@@ -77,12 +98,134 @@ function partKey(name) {
   return percentDecode(String(name).replace(/\\/g, '/').replace(/^\/+/, '')).toLowerCase();
 }
 
-/** Unpacks the entries the filter accepts. The filter sees every entry of the zip directory before it is unpacked. */
-function unzip(data, filter) {
-  const files = unzipSync(data, { filter });
-  const parts = new Map();
-  for (const name of Object.keys(files)) parts.set(partKey(name), files[name]);
-  return parts;
+/** Little-endian reads from the file. A read outside it means a broken zip ('bad-xml'). */
+function byteReader(data) {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const check = (at, size) => {
+    if (!(at >= 0 && at + size <= data.length)) throw new XlsxError('bad-xml');
+  };
+  return {
+    u16(at) {
+      check(at, 2);
+      return view.getUint16(at, true);
+    },
+    u32(at) {
+      check(at, 4);
+      return view.getUint32(at, true);
+    },
+    /** A 64-bit field as a number: exact up to 2^53, which is far beyond any file this reader accepts. */
+    u64(at) {
+      check(at, 8);
+      return view.getUint32(at, true) + view.getUint32(at + 4, true) * 0x1_0000_0000;
+    },
+  };
+}
+
+/**
+ * Where the zip directory starts and how many records it holds, from the end record: the last one in the file,
+ * behind the directory and before a comment of at most 65,535 bytes. When a ZIP64 locator sits just before it and
+ * points to a ZIP64 end record, the full-width values of that record count.
+ */
+function findDirectory(data, read) {
+  const last = data.length - 22;
+  for (let at = last; at >= 0 && last - at <= ZIP_MAX_COMMENT; at -= 1) {
+    if (read.u32(at) !== ZIP_END) continue;
+    let count = read.u16(at + 10);
+    let offset = read.u32(at + 16);
+    if (at >= 20 && read.u32(at - 20) === ZIP64_LOCATOR) {
+      const end = read.u64(at - 12);
+      if (end + 56 <= data.length && read.u32(end) === ZIP64_END) {
+        count = read.u64(end + 32);
+        offset = read.u64(end + 48);
+      }
+    }
+    return { count, offset };
+  }
+  throw new XlsxError('bad-xml');
+}
+
+/**
+ * The zip directory record at `at` -> { name, key, method, packedSize, size, offset, next }: the entry's name and
+ * part key, its packing method, its packed and unpacked size, where its local header is and where the next record
+ * starts. A size or offset written as all ones is in the ZIP64 extra field (id 1), which holds the values that need
+ * it in a fixed order: unpacked size, packed size, offset. Without that field the all-ones value stays, and the
+ * size guard or the bounds of the file refuse it.
+ */
+function readDirectoryRecord(data, read, at) {
+  if (read.u32(at) !== ZIP_DIRECTORY_RECORD) throw new XlsxError('bad-xml');
+  const flags = read.u16(at + 8);
+  const method = read.u16(at + 10);
+  let packedSize = read.u32(at + 20);
+  let size = read.u32(at + 24);
+  const nameEnd = at + 46 + read.u16(at + 28);
+  const extraEnd = nameEnd + read.u16(at + 30);
+  const next = extraEnd + read.u16(at + 32);
+  let offset = read.u32(at + 42);
+  if (next > data.length) throw new XlsxError('bad-xml');
+  if (size === ZIP_ALL_ONES || packedSize === ZIP_ALL_ONES || offset === ZIP_ALL_ONES) {
+    for (let field = nameEnd; field + 4 <= extraEnd; field += 4 + read.u16(field + 2)) {
+      if (read.u16(field) !== ZIP64_EXTRA) continue;
+      const end = Math.min(field + 4 + read.u16(field + 2), extraEnd);
+      let value = field + 4;
+      const wide = (narrow) => {
+        if (narrow !== ZIP_ALL_ONES || value + 8 > end) return narrow;
+        value += 8;
+        return read.u64(value - 8);
+      };
+      size = wide(size);
+      packedSize = wide(packedSize);
+      offset = wide(offset);
+      break;
+    }
+  }
+  // A name is UTF-8 when the entry says so, else taken byte by byte (Latin-1); workbook part names are ASCII anyway.
+  const name = strFromU8(data.subarray(at + 46, nameEnd), !(flags & ZIP_UTF8_NAME));
+  return { name, key: partKey(name), method, packedSize, size, offset, next };
+}
+
+/**
+ * Raw DEFLATE data -> its bytes, at most `limit` of them. The data goes into the inflater one piece at a time
+ * and the output is counted as it comes: as soon as there is more than `limit`, the work stops with 'too-large'.
+ * The work done is therefore bounded by the limit, not by what the data would unpack to.
+ */
+function inflateLimited(packed, limit) {
+  const out = new Uint8Array(limit);
+  let size = 0;
+  const inflater = new Inflate((piece) => {
+    if (piece.length > limit - size) throw new XlsxError('too-large');
+    out.set(piece, size);
+    size += piece.length;
+  });
+  let stalled = 0;
+  for (let at = 0, piece = INFLATE_FIRST_PIECE; ; at += piece, piece = Math.min(piece * 2, INFLATE_PIECE)) {
+    const end = Math.min(at + piece, packed.length);
+    const before = size;
+    inflater.push(packed.subarray(at, end), end === packed.length);
+    if (end === packed.length) break;
+    // The inflater keeps (and copies again) input it cannot use yet; input without output has to stop somewhere.
+    stalled = size === before ? stalled + (end - at) : 0;
+    if (stalled > INFLATE_MAX_STALL) throw new XlsxError('bad-xml');
+  }
+  return size === out.length ? out : out.subarray(0, size);
+}
+
+/**
+ * The bytes of one zip entry, at most `limit` of them (more is 'too-large'): a stored entry is copied, a deflated
+ * one inflated with a running count. Any other packing method means a file this reader cannot use ('bad-xml').
+ */
+function unpackEntry(data, read, entry, limit) {
+  const header = entry.offset;
+  if (read.u32(header) !== ZIP_LOCAL_HEADER) throw new XlsxError('bad-xml');
+  const start = header + 30 + read.u16(header + 26) + read.u16(header + 28);
+  const end = start + entry.packedSize;
+  if (end > data.length) throw new XlsxError('bad-xml');
+  const packed = data.subarray(start, end);
+  if (entry.method === ZIP_STORED) {
+    if (packed.length > limit) throw new XlsxError('too-large');
+    return packed.slice();
+  }
+  if (entry.method !== ZIP_DEFLATED) throw new XlsxError('bad-xml');
+  return inflateLimited(packed, limit);
 }
 
 /** Bytes of an XML part -> text: UTF-8, or UTF-16 when a byte-order mark says so (a few exporters write that). */
@@ -552,25 +695,42 @@ function readApplication(bytes) {
   }
 }
 
-/** A zip that starts like one -> RawWorkbook. Throws XlsxError, or whatever the unzip library throws. */
+/** A zip that starts like one -> RawWorkbook. Throws XlsxError, or whatever the inflater throws on broken data. */
 function readPackage(data, { maxUnzippedBytes, maxCells }) {
-  // Pass 1: look at every entry of the zip directory — this is the size guard — but unpack only the small
-  // relationship parts. They say which parts make up the workbook; everything else is never unpacked.
+  const read = byteReader(data);
+  // Pass 1: look at every record of the zip directory before anything is unpacked. This is the size guard.
+  const directory = findDirectory(data, read);
+  if (directory.count > MAX_ENTRIES) throw new XlsxError('too-large');
+  const entries = [];
   const names = new Set();
-  let entries = 0;
   let packed = 0;
   let declared = 0;
-  const relParts = unzip(data, (entry) => {
-    entries += 1;
-    packed += entry.size;
-    declared += Math.max(entry.size, entry.originalSize);
-    if (entries > MAX_ENTRIES || !(declared <= maxUnzippedBytes)) throw new XlsxError('too-large');
+  for (let i = 0, at = directory.offset; i < directory.count; i += 1) {
+    const entry = readDirectoryRecord(data, read, at);
+    at = entry.next;
+    packed += entry.packedSize;
+    declared += Math.max(entry.packedSize, entry.size);
+    if (!(declared <= maxUnzippedBytes)) throw new XlsxError('too-large');
     // More packed bytes than the file has: entries share their data (a bomb built from overlaps) or the directory lies.
     if (packed > data.length) throw new XlsxError('bad-xml');
-    const key = partKey(entry.name);
-    names.add(key);
-    return key.endsWith('.rels');
-  });
+    entries.push(entry);
+    names.add(entry.key);
+  }
+  // No entry may unpack to more than its record declared, nor to more than is left of maxUnzippedBytes. The
+  // declared sizes are not trusted: the count of what comes out stops a part that claims less than it holds.
+  let left = maxUnzippedBytes;
+  const unpack = (isWanted) => {
+    const parts = new Map();
+    for (const entry of entries) {
+      if (!isWanted(entry.key)) continue;
+      const bytes = unpackEntry(data, read, entry, Math.min(entry.size, left));
+      left -= bytes.length;
+      parts.set(entry.key, bytes);
+    }
+    return parts;
+  };
+  // The small relationship parts say which parts make up the workbook; everything else is never unpacked.
+  const relParts = unpack((key) => key.endsWith('.rels'));
   const relsCache = new Map();
   const relsOf = (source) => {
     let rels = relsCache.get(source);
@@ -597,7 +757,7 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
       for (const imagePart of targetsOf(relsOf(drawingPart), 'image')) wanted.add(imagePart);
     }
   }
-  const parts = unzip(data, (entry) => wanted.has(partKey(entry.name)));
+  const parts = unpack((key) => wanted.has(key));
   const textOf = (part) => {
     const bytes = parts.get(part);
     if (bytes === undefined) throw new XlsxError('bad-xml');
@@ -659,14 +819,18 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
  * turned into a value (an error, text in a number cell) is, with `v` null.
  *
  * Throws XlsxError with code 'not-zip' (not an .xlsx at all), 'encrypted' (password-protected, or the old .xls
- * format), 'too-large' (the file, what it unpacks to, or its cell count is beyond the limits), 'no-workbook'
- * (a zip without a workbook in it) or 'bad-xml' (damaged content). No other error is thrown for any input.
+ * format), 'too-large' (the file, what it unpacks to, or its cell count is beyond the limits; also a part that
+ * unpacks to more than its zip directory record declared), 'no-workbook' (a zip without a workbook in it) or
+ * 'bad-xml' (damaged content). No other error is thrown for any input.
+ *
+ * The zip is read here (ZIP64 fields and data descriptors included). Unpacking a part stops as soon as it gives more
+ * bytes than its record declared, so the work stays bounded by the limits whatever the packed data would unpack to.
  *
  * @param {Uint8Array|ArrayBuffer} bytes
  * @param {{ maxBytes?: number, maxUnzippedBytes?: number, maxCells?: number }} [options]
  *   maxBytes: largest file accepted. maxUnzippedBytes: largest total size the zip directory may declare, checked
- *   before anything is unpacked. maxCells: most cells in the whole workbook (and most shared strings, merges of a
- *   sheet and cell formats).
+ *   before anything is unpacked, and the most that all unpacked parts together may give. maxCells: most cells in
+ *   the whole workbook (and most shared strings, merges of a sheet and cell formats).
  * @returns {RawWorkbook}
  */
 export function readXlsx(bytes, options) {
@@ -682,7 +846,7 @@ export function readXlsx(bytes, options) {
     return readPackage(data, { maxUnzippedBytes, maxCells });
   } catch (err) {
     if (err instanceof XlsxError) throw err;
-    // The unzip library gave up, or damaged content led somewhere unexpected: for the user it is a broken file.
+    // The inflater gave up, or damaged content led somewhere unexpected: for the user it is a broken file.
     throw new XlsxError('bad-xml', { cause: err });
   }
 }

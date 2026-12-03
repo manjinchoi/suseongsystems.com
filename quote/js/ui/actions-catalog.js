@@ -17,6 +17,7 @@ const CATALOG_MAX_BYTES = 8 * 1024 * 1024;
 const MSG = Object.freeze({
   unreadable: '품목단가표를 읽지 못했습니다',
   noTable: '품목단가표에서 "품명"·"단가" 머리글을 찾지 못해 등록하지 않았습니다. 파일을 확인하세요.',
+  losses: '품목단가표에 프로그램이 저장하면 지워지는 내용이 있어 등록하지 않았습니다. 등록 창의 안내를 확인하세요.',
   pastUnreadable: '과거 견적 목록을 읽지 못했습니다',
   failed: '단가표에 등록하지 못했습니다. 다시 시도하세요.',
   nothing: '단가가 있는 품목이 없어 단가표에 등록하지 않았습니다.',
@@ -39,34 +40,37 @@ function folderDir() {
 /**
  * Reads the catalogue file as it is on disk now.
  * @param {FileSystemDirectoryHandle} dir
- * @returns {Promise<{rows: object[], extraHeaders: string[], issues: string[], exists: boolean}>} rejects with
- *   StoreError / XlsxError when the file cannot be opened or is no workbook
+ * @returns {Promise<{rows: object[], extraHeaders: string[], issues: string[], losses: string[], exists: boolean}>}
+ *   rejects with StoreError / XlsxError when the file cannot be opened or is no workbook
  */
 async function readCatalogFile(dir) {
   const bytes = await readCatalogBytes(dir);
-  if (!bytes) return { rows: [], extraHeaders: [], issues: [], exists: false };
+  if (!bytes) return { rows: [], extraHeaders: [], issues: [], losses: [], exists: false };
   return { ...readCatalog(readXlsx(bytes, { maxBytes: CATALOG_MAX_BYTES })), exists: true };
 }
 
+/** `state.catalog` for what readCatalogFile gave. */
+function catalogState({ rows, extraHeaders, issues, losses }) {
+  return { rows, extraHeaders, issues, losses, loadedAt: new Date().toISOString() };
+}
+
 /**
- * Loads 품목단가표.xlsx into `state.catalog` ({ rows, extraHeaders, issues, loadedAt }); without the file the
- * catalogue is empty. A file that cannot be read gives a toast with the reason and an empty catalogue
- * (`state.catalog.error` holds the reason).
- * @returns {Promise<{rows: object[], extraHeaders: string[], issues: string[], loadedAt: string, error?: string}|null>}
- *   null outside folder mode
+ * Loads 품목단가표.xlsx into `state.catalog` ({ rows, extraHeaders, issues, losses, loadedAt }; losses: what the
+ * program would lose by writing the file, see readCatalog); without the file the catalogue is empty. A file that
+ * cannot be read gives a toast with the reason and an empty catalogue (`state.catalog.error` holds the reason).
+ * @returns {Promise<{rows: object[], extraHeaders: string[], issues: string[], losses: string[], loadedAt: string,
+ *   error?: string}|null>} null outside folder mode
  */
 export async function loadCatalog() {
   const dir = folderDir();
   if (!dir) return null;
-  const loadedAt = new Date().toISOString();
   let catalog;
   try {
-    const { rows, extraHeaders, issues } = await readCatalogFile(dir);
-    catalog = { rows, extraHeaders, issues, loadedAt };
+    catalog = catalogState(await readCatalogFile(dir));
   } catch (err) {
     const error = `${MSG.unreadable}: ${messageOf(err, '파일을 열 수 없습니다.')}`;
     toast('error', error);
-    catalog = { rows: [], extraHeaders: [], issues: [], loadedAt, error };
+    catalog = { ...catalogState({ rows: [], extraHeaders: [], issues: [], losses: [] }), error };
   }
   if (store.get().dir === dir) store.set({ catalog });
   return catalog;
@@ -130,8 +134,10 @@ export function catalogCandidates(rowIds) {
  * Registers rows of the open quote in 품목단가표.xlsx. The file is read again right before writing (never taken
  * from memory); rows without a price are left out; for a row whose name/spec/unit the file already has,
  * `decide(existing, incoming)` says 'update', 'add' or 'skip' (mergeCatalog). The previous file is kept as
- * 품목단가표_이전.xlsx (store/folder.js). A file that cannot be read, or whose table cannot be found, is not
- * written. Afterwards the catalogue is loaded again.
+ * 품목단가표_이전.xlsx (store/folder.js). A file that cannot be read, whose table cannot be found, or that holds
+ * anything the rewrite would lose (readCatalog `losses`: other sheets, cells outside the table, formulas, values
+ * that could not be read, pictures) is not written; for the last, `state.catalog` takes what was read, so that the
+ * register dialog shows why. Afterwards the catalogue is loaded again.
  * @param {string[]} rowIds  ids of rows of the open quote
  * @param {(existing: object, incoming: object) => 'update'|'add'|'skip'} decide
  * @returns {Promise<{added: number, updated: number}|null>} null when nothing was written
@@ -152,6 +158,12 @@ export async function registerCatalogRows(rowIds, decide) {
     const current = await readCatalogFile(dir);
     if (current.exists && current.rows.length === 0 && current.issues.includes(NO_HEADER_ISSUE)) {
       toast('error', MSG.noTable);
+      return null;
+    }
+    if (current.losses.length > 0) {
+      // The file may have changed since the dialog read it: show what is in it now.
+      if (store.get().dir === dir) store.set({ catalog: catalogState(current) });
+      toast('error', MSG.losses);
       return null;
     }
     const merged = mergeCatalog(current.rows, incoming, decide);

@@ -2,7 +2,8 @@
 //  - 'picker' (품목 불러오기): one query searches the catalogue and the other quotes of the folder; 넣기 puts a hit
 //    into the open quote as an estimate to re-check, with its source. The dialog stays open for more.
 //  - 'register' (단가표에 등록): the chosen rows of the open quote go into the catalogue file; for a row the file
-//    already has, the user says whether it is updated, added as a new line or skipped.
+//    already has, the user says whether it is updated, added as a new line or skipped. A file the program could not
+//    write back without losing something (another sheet, a heading row, formulas …) is explained and not written.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/ui.js';
 import { registerDialog, store, useStore } from './state.js';
 import { closeDialog, edit, toast } from './actions.js';
@@ -29,6 +30,9 @@ const MSG = Object.freeze({
   noRows: '등록할 행이 없습니다. 내역에서 행을 고르세요.',
   unreadable: '품목단가표를 읽지 못해 등록할 수 없습니다. 파일을 확인한 뒤 다시 여세요.',
   regNoFolder: '작업 폴더를 연결해야 단가표에 등록할 수 있습니다.',
+  lossTitle: '이 단가표에는 등록할 수 없습니다',
+  loss: '프로그램이 저장하면 아래 내용이 지워지거나 바뀝니다. 엑셀에서 직접 넣거나, 내용을 정리한 뒤 이 창을 다시 여세요 '
+    + '(제목 행은 분류 열로, 메모는 비고 열로, 수식은 값으로, 다른 시트는 다른 파일로).',
 });
 
 const CHOICES = Object.freeze([
@@ -74,6 +78,18 @@ function CatalogNotice({ catalog }) {
         ${issues.slice(0, ISSUES_SHOWN).map((issue, i) => html`<li key=${i}>${issue}</li>`)}
       </ul>
       ${more > 0 && html`<p class="pick-banner__more">그 밖에 ${more}건</p>`}
+    <//>`;
+}
+
+/** Why rows cannot go into the catalogue file: what writing it would lose (readCatalog `losses`, one line each). */
+function LossNotice({ losses }) {
+  return html`
+    <${Banner} kind="danger" class="pick-banner">
+      <p class="pick-banner__title"><strong>${MSG.lossTitle}</strong></p>
+      <p class="pick-banner__note">${MSG.loss}</p>
+      <ul class="pick-banner__list">
+        ${losses.map((line, i) => html`<li key=${i}>${line}</li>`)}
+      </ul>
     <//>`;
 }
 
@@ -327,8 +343,9 @@ function RegisterDialog({ rowIds = [] }) {
   const priced = entries.filter((entry) => entry.row);
   const folder = v.mode === 'folder';
   const unreadable = Boolean(v.catalog && v.catalog.error);
+  const losses = v.catalog && Array.isArray(v.catalog.losses) ? v.catalog.losses : [];
   const anything = priced.some((entry) => !firstByKey.has(keyOfRow(entry.row)) || choiceOf(entry.row) !== 'skip');
-  const ready = folder && !loading && !busy && !unreadable && priced.length > 0 && anything;
+  const ready = folder && !loading && !busy && !unreadable && losses.length === 0 && priced.length > 0 && anything;
 
   const submit = async () => {
     if (!ready) return;
@@ -354,6 +371,11 @@ function RegisterDialog({ rowIds = [] }) {
       </ul>`;
   }
 
+  let notice;
+  if (unreadable) notice = html`<${Banner} kind="danger" class="pick-banner">${MSG.unreadable}<//>`;
+  else if (losses.length > 0) notice = html`<${LossNotice} losses=${losses} />`;
+  else notice = html`<${CatalogNotice} catalog=${v.catalog} />`;
+
   const footer = html`
     <${Button} onClick=${closeDialog}>취소<//>
     <${Button} kind="primary" disabled=${!ready} onClick=${submit}>등록<//>`;
@@ -364,7 +386,7 @@ function RegisterDialog({ rowIds = [] }) {
         바꾸기 전 파일은 품목단가표_이전.xlsx로 남습니다. 단가·원가 단위: ${unitWord(unit)}
       </p>
       ${!folder && html`<${Banner} kind="warn" class="pick-banner">${MSG.regNoFolder}<//>`}
-      ${unreadable ? html`<${Banner} kind="danger" class="pick-banner">${MSG.unreadable}<//>` : html`<${CatalogNotice} catalog=${v.catalog} />`}
+      ${notice}
       ${body}
     <//>`;
 }

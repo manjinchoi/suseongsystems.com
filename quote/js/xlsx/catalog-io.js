@@ -2,17 +2,22 @@
 // rows a user registers from a quote, and turning a quote row into a catalogue row. sheet/build-catalog.js writes the
 // file. People edit the file in Excel, so the reader accepts the usual variations of a hand-kept list: other header
 // texts, a title above the table, numbers typed as text, dates as date cells or as text, extra columns.
+// The program writes the file from what this reader understood, so the reader also lists what such a rewrite would
+// drop or change (other sheets, cells outside the table, formulas, values it could not read, pictures): a file with
+// any of that is never written by the program.
 import { MAX_WON, fromDateSerial, isIsoDate, milliToText, todayLocalISO } from '../core/num.js';
 import { matchKey, normaliseText, sourceLabelOf } from '../core/model.js';
 import { COST_PART_KEYS } from '../core/labels.js';
-import { colName } from '../sheet/spec.js';
-import { CATALOG_SHEET } from '../sheet/build-catalog.js';
+import { cellRef, colName } from '../sheet/spec.js';
+import { CATALOG_SHEET, GUIDE_SHEET } from '../sheet/build-catalog.js';
 
 export const NO_HEADER_ISSUE = '품목단가표에서 "품명"·"단가" 머리글을 찾지 못했습니다.';
 
 const HEADER_SCAN_ROWS = 10;
 const MAX_ROW_ISSUES = 30;
 const MAX_LISTED_ROWS = 10;
+const MAX_LISTED_CELLS = 3;         // cells named in one loss line
+const MAX_LISTED_SHEETS = 5;
 const SHOWN_TEXT = 20;
 const BASES = Object.freeze(['confirmed', 'estimated', 'assumed']);
 const BASIS_BY_TEXT = new Map([
@@ -44,6 +49,8 @@ const HEADER_FIELDS = new Map([
 ]);
 const TEXT_FIELDS = Object.freeze(['category', 'spec', 'unit', 'source', 'remark']);
 const AMOUNT_LABEL = Object.freeze({ price: '단가', cost: '원가' });
+// Where a cell outside the table is, as a loss line names it (in this order).
+const OUTSIDE_PLACES = Object.freeze([['above', '머리글 위'], ['unnamed', '머리글 없는 열'], ['nameless', '품명 없는 행']]);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // small helpers
@@ -315,25 +322,151 @@ function readExtra(cell) {
   return undefined;
 }
 
-/** Whether a column has any value below the header row. */
-function hasValuesBelow(sheet, headerRow, c) {
-  for (let r = headerRow + 1; r <= sheet.maxRow; r += 1) {
-    if (cellText(cellAt(sheet, r, c)) !== '') return true;
-  }
-  return false;
+// ---------------------------------------------------------------------------------------------------------------------
+// losses: what writing the file back would drop or change
+
+/** Whether a cell has a formula of its own or takes one from another cell (a shared formula). */
+function hasFormula(cell) {
+  return (typeof cell.f === 'string' && cell.f !== '') || cell.sharedFormula === true;
 }
 
-/** Reads the table of a sheet whose header row is known. */
+/**
+ * Whether a cell holds something a rewrite could lose: a value that shows, a formula, or no value at all (readXlsx
+ * keeps a cell without a value only when it had content: an error value, a formula without a stored result).
+ */
+function hasContent(cell) {
+  return isRecord(cell) && (cell.v === null || cellText(cell) !== '' || hasFormula(cell));
+}
+
+/** A cell as a loss line quotes it: its text or its formula (shortened), else what kind of cell it is. */
+function excerptOf(cell) {
+  const text = cellText(cell);
+  if (text !== '') return `"${shown(text)}"`;
+  if (typeof cell.f === 'string' && cell.f !== '') return `"${shown(`=${cell.f}`)}"`;
+  return cell.sharedFormula === true ? '(수식)' : '(오류)';
+}
+
+/**
+ * The cells of one kind of loss: how many there are and the first MAX_LISTED_CELLS of them (top to bottom, then
+ * left to right); with `perRow`, the first cell of each of the first rows.
+ */
+function lossTally(perRow = false) {
+  return { count: 0, first: [], perRow };
+}
+
+/** Counts a cell into a tally (in any order: the cells of a sheet need not come sorted). */
+function tallyCell(tally, r, c, cell) {
+  tally.count += 1;
+  const { first } = tally;
+  if (tally.perRow) {
+    const same = first.findIndex((place) => place.r === r);
+    if (same !== -1) {
+      if (c < first[same].c) first[same] = { r, c, cell };
+      return;
+    }
+  }
+  let at = first.length;
+  while (at > 0 && (first[at - 1].r > r || (first[at - 1].r === r && first[at - 1].c > c))) at -= 1;
+  if (at >= MAX_LISTED_CELLS) return;
+  first.splice(at, 0, { r, c, cell });
+  if (first.length > MAX_LISTED_CELLS) first.pop();
+}
+
+/** 'A3 "■ 센서류", J5 "※ 위 단가는…" 외 2칸': the listed cells of a tally (`quote`: with what they hold), then the rest. */
+function placesOf(tally, quote) {
+  const listed = tally.first.map(({ r, c, cell }) => (quote ? `${cellRef(r, c)} ${excerptOf(cell)}` : cellRef(r, c)));
+  const more = tally.count - tally.first.length;
+  return more > 0 ? `${listed.join(', ')} 외 ${more}칸` : listed.join(', ');
+}
+
+/**
+ * Whether the content of a cell in a row of the table comes back when the program writes that row: a 품명, text or
+ * extra-column value does (an error value does not); an amount, 근거 등급 or 기준일 only when it could be read.
+ */
+function takenOver(cell, role, row) {
+  if (cell.v !== null && cellText(cell) === '') return true;   // nothing to take over: an empty formula result
+  if (role === 'price' || role === 'cost') return row[role] !== null;
+  if (role === 'basis' || role === 'date') return row[role] !== '';
+  return cell.v !== null;
+}
+
+/**
+ * Goes once over the cells of the table sheet: what a rewrite drops (cells above the header row, in columns
+ * without a header, in rows without 품명), what it empties (values of the table the reader could not take over)
+ * and what it changes (formulas whose value is kept). Each cell counts once, in the first of these that fits.
+ * @param {object} sheet RawSheet
+ * @param {number} headerRow
+ * @param {Map<number, string>} roles column -> the field it fills or 'extra'; columns without a header are not in it
+ * @param {Map<number, object>} rowAt sheet row -> the catalogue row read from it
+ * @returns {{ lines: string[], unnamedShown: Set<number> }} unnamedShown: columns without a header that show a
+ *   value below the header row
+ */
+function scanTable(sheet, headerRow, roles, rowAt) {
+  const outside = lossTally(true);
+  const places = new Set();
+  const unread = lossTally();
+  const formulas = lossTally();
+  const unnamedShown = new Set();
+  for (const [key, cell] of sheet.cells) {
+    if (!hasContent(cell)) continue;
+    const comma = key.indexOf(',');
+    const r = Number(key.slice(0, comma));
+    const c = Number(key.slice(comma + 1));
+    const role = roles.get(c);
+    let place = '';
+    if (r < headerRow) place = 'above';
+    else if (role === undefined) place = 'unnamed';
+    else if (r > headerRow && !rowAt.has(r)) place = 'nameless';
+    if (place !== '') {
+      places.add(place);
+      tallyCell(outside, r, c, cell);
+      if (place === 'unnamed' && r > headerRow && cellText(cell) !== '') unnamedShown.add(c);
+    } else if (r > headerRow && !takenOver(cell, role, rowAt.get(r))) {
+      tallyCell(unread, r, c, cell);
+    } else if (hasFormula(cell)) {
+      tallyCell(formulas, r, c, cell);
+    }
+  }
+  const lines = [];
+  if (outside.count > 0) {
+    const where = OUTSIDE_PLACES.filter(([place]) => places.has(place)).map(([, label]) => label).join('·');
+    lines.push(`${where}의 값 ${outside.count}칸이 지워집니다: ${placesOf(outside, true)}`);
+  }
+  if (formulas.count > 0) lines.push(`수식 ${formulas.count}칸이 값으로 바뀝니다: ${placesOf(formulas, false)}`);
+  if (unread.count > 0) lines.push(`읽지 못한 값 ${unread.count}칸이 빈칸이 됩니다: ${placesOf(unread, true)}`);
+  return { lines, unnamedShown };
+}
+
+/** The loss line of the sheets besides the table that hold something (안내 is not counted: the program writes it). */
+function sheetLosses(raw, table) {
+  const guide = headerKey(GUIDE_SHEET);
+  const names = [];
+  for (const sheet of raw.sheets) {
+    if (!isRawSheet(sheet) || sheet === table || headerKey(sheet.name) === guide) continue;
+    let content = false;
+    for (const cell of sheet.cells.values()) {
+      if (hasContent(cell)) {
+        content = true;
+        break;
+      }
+    }
+    if (content) names.push(sheet.hidden === true ? `${sheet.name}(숨김)` : String(sheet.name));
+  }
+  if (names.length === 0) return [];
+  const more = names.length > MAX_LISTED_SHEETS ? ` 외 ${names.length - MAX_LISTED_SHEETS}개` : '';
+  return [`다른 시트 ${names.length}개가 지워집니다: ${names.slice(0, MAX_LISTED_SHEETS).join(', ')}${more}`];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// the table
+
+/** Reads the table of a sheet whose header row is known; `losses` holds the loss lines of the sheet's cells. */
 function readTable(sheet, headerRow) {
   const { fields, extras, unnamed } = mapColumns(sheet, headerRow);
   const log = issueLog();
-  const head = [];
-  const lost = unnamed.filter((c) => hasValuesBelow(sheet, headerRow, c)).map(colName);
-  if (lost.length > 0) {
-    head.push(`머리글이 없는 열(${lost.join(', ')})의 값은 읽지 않았습니다. 프로그램이 단가표를 저장하면 그 값은 빠집니다.`);
-  }
   const at = (r, field) => (fields[field] ? cellAt(sheet, r, fields[field].c) : undefined);
   const rows = [];
+  const rowAt = new Map();
   for (let r = headerRow + 1; r <= sheet.maxRow; r += 1) {
     const name = cellText(at(r, 'name'));
     if (name === '') continue;
@@ -353,8 +486,19 @@ function readTable(sheet, headerRow) {
       if (value !== undefined) row.extra[header] = value;
     }
     rows.push(row);
+    rowAt.set(r, row);
   }
-  return { rows, extraHeaders: extras.map((extra) => extra.header), issues: log.lines(head) };
+  const roles = new Map(Object.entries(fields).map(([field, { c }]) => [c, field]));
+  for (const { c } of extras) roles.set(c, 'extra');
+  const { lines, unnamedShown } = scanTable(sheet, headerRow, roles, rowAt);
+  const lost = unnamed.filter((c) => unnamedShown.has(c)).map(colName);
+  const head = lost.length > 0 ? [`머리글이 없는 열(${lost.join(', ')})의 값은 읽지 않았습니다. 머리글을 넣으면 읽습니다.`] : [];
+  return { rows, extraHeaders: extras.map((extra) => extra.header), issues: log.lines(head), losses: lines };
+}
+
+/** What readCatalog gives for a workbook without a table. */
+function noTable() {
+  return { rows: [], extraHeaders: [], issues: [NO_HEADER_ISSUE], losses: [] };
 }
 
 /**
@@ -363,17 +507,34 @@ function readTable(sheet, headerRow) {
  * row: the first of the top 10 rows holding 품명 and 단가 (header texts compared without spaces and case;
  * 사양|규격, 단가(천원)|단가(원)|단가, 원가(천원)|원가(원)|원가, 근거 등급|근거 are accepted). Rows without 품명 are left
  * out, duplicates are kept, columns with an unknown header come back as extra columns (in column order).
+ *
+ * `losses` lists what the program would drop or change if it wrote the file back from these rows (with
+ * sheet/build-catalog.js), one Korean line per kind, in this order: other sheets that hold something (a sheet named
+ * 안내 is not counted: the program writes its own); cells above the header row, in columns without a header and in
+ * rows without 품명; formulas whose value is kept; values the reader could not take over (unreadable amounts,
+ * 근거 등급 and 기준일, error values, formulas without a stored value); pictures. Each cell counts once, and a line
+ * names its first cells (A1 references, with what they hold). Number formats, colours, widths, merges and comments
+ * are not counted. A file the program wrote itself has no losses. Without a table, `losses` is empty (the table
+ * is missing; nothing is written then either).
  * @param {object} raw RawWorkbook
- * @returns {{ rows: object[], extraHeaders: string[], issues: string[] }} rows: CatalogRow[] with prices and costs
- *   in whole won; issues: what could not be read, in Korean, Excel row numbers 1-based
+ * @returns {{ rows: object[], extraHeaders: string[], issues: string[], losses: string[] }} rows: CatalogRow[] with
+ *   prices and costs in whole won; issues: what could not be read, in Korean, Excel row numbers 1-based;
+ *   losses: see above, [] when a rewrite loses nothing
  */
 export function readCatalog(raw) {
   try {
     const table = findTable(raw);
-    if (!table) return { rows: [], extraHeaders: [], issues: [NO_HEADER_ISSUE] };
-    return readTable(table.sheet, table.headerRow);
+    if (!table) return noTable();
+    const result = readTable(table.sheet, table.headerRow);
+    const pictures = Array.isArray(raw.images) ? raw.images.length : 0;
+    result.losses = [
+      ...sheetLosses(raw, table.sheet),
+      ...result.losses,
+      ...(pictures > 0 ? [`그림 ${pictures}개가 지워집니다`] : []),
+    ];
+    return result;
   } catch {
-    return { rows: [], extraHeaders: [], issues: [NO_HEADER_ISSUE] };
+    return noTable();
   }
 }
 

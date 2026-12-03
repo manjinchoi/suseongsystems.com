@@ -32,7 +32,8 @@ import { useLayoutEffect, useReducer, useRef } from '../vendor/ui.js';
  * @property {{groupId: string, rowId: string, field: string}|null} focus
  * @property {{id: number, name: string, props: object}|null} dialog  the open dialog (see showDialog)
  * @property {{id: string, kind: 'ok'|'warn'|'error', text: string}[]} toasts
- * @property {{rows: object[], extraHeaders: string[], loadedAt: string}|null} catalog
+ * @property {{rows: object[], extraHeaders: string[], issues: string[], losses: string[], loadedAt: string,
+ *   error?: string}|null} catalog  품목단가표.xlsx as read (losses: what writing it would lose, see readCatalog)
  * @property {object|null} index  search index of the catalogue and the past quotes
  * @property {{w: number, h: number, rev: number}|null} seal  the seal picture kept on this computer (`rev` changes
  *   with every new picture)

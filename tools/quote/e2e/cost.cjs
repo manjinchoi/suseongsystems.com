@@ -1,7 +1,8 @@
 // The item picker (품목 불러오기), the catalogue registration (단가표에 등록) and the cost tab (원가·마진): searching
 // the catalogue and a past quote, inserting hits as re-check rows, costs and cost parts, verdicts, the nego
-// simulation, risk notes, registering rows into 품목단가표.xlsx (backup, update, locked file), a final quote and
-// files mode. Every company, customer, name and price here is invented.
+// simulation, risk notes, registering rows into 품목단가표.xlsx (backup, update, locked file, a file the program
+// could not write back without losing something), a final quote and files mode. Every company, customer, name and
+// price here is invented.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -19,7 +20,8 @@ const T = 6000;
   const { sampleQuote, sampleSettings } = await mod('tools/quote/tests/helpers.js');
   const { newItemRow } = await mod('quote/js/core/model.js');
   const { workFileName } = await mod('quote/js/core/names.js');
-  const { buildCatalogWorkbook } = await mod('quote/js/sheet/build-catalog.js');
+  const { buildCatalogWorkbook, CATALOG_HEADERS, CATALOG_SHEET } = await mod('quote/js/sheet/build-catalog.js');
+  const { newWorkbook, newSheet, put } = await mod('quote/js/sheet/spec.js');
   const { writeXlsx } = await mod('quote/js/xlsx/write.js');
   const { readXlsx } = await mod('quote/js/xlsx/read.js');
   const { readCatalog } = await mod('quote/js/xlsx/catalog-io.js');
@@ -375,6 +377,55 @@ const T = 6000;
   });
   await button(register, '취소').click();
   t.check('취소 closes it', await gone(register));
+
+  // a catalogue the program could not write back without losing something: another sheet and a heading row
+  const lossyBook = newWorkbook({ title: '가상 단가표', created: '2026-12-01T00:00:00.000Z' });
+  const lossyTable = newSheet(CATALOG_SHEET);
+  CATALOG_HEADERS.forEach((text, c) => put(lossyTable, 0, c, text));
+  put(lossyTable, 1, 0, '■ 센서류');
+  [[1, '가상 근접 센서'], [2, 'M12 가상'], [3, 'EA'], [4, 85], [5, 60], [6, '추정'], [8, '2026-11-01']]
+    .forEach(([c, value]) => put(lossyTable, 2, c, value));
+  const suppliers = newSheet('공급사');
+  put(suppliers, 0, 0, '가상전자(주)');
+  put(suppliers, 0, 1, '견적 담당 부서');
+  lossyBook.sheets.push(lossyTable, suppliers);
+  const lossyBytes = Buffer.from(writeXlsx(lossyBook));
+  const backupBefore = await t.readFile([CATALOG_BACKUP]);
+  const untouched = async () => Buffer.compare(await t.readFile([CATALOG]), lossyBytes) === 0
+    && Buffer.compare(await t.readFile([CATALOG_BACKUP]), backupBefore) === 0;
+  const lossNotice = register.locator('.pick-banner').filter({ hasText: '이 단가표에는 등록할 수 없습니다' });
+  const lossLine = (text) => lossNotice.locator('li').filter({ hasText: text });
+
+  await t.seedFile([CATALOG], lossyBytes);
+  await clearToasts();
+  await act('showDialog', 'register', { rowIds: ['r3'] });
+  t.check('a catalogue with another sheet and a heading row: the dialog lists the rows …',
+    await seen(register.locator('.pick-reg-row').filter({ hasText: '분리·이동' })));
+  t.check('… says before any click why it cannot register', await seen(lossNotice));
+  t.check('… names the other sheet', await seen(lossLine('다른 시트 1개가 지워집니다: 공급사')));
+  t.check('… and the heading row', await seen(lossLine('품명 없는 행의 값 1칸이 지워집니다: A2 "■ 센서류"')));
+  t.check('… and keeps 등록 off', await button(register, '등록').isDisabled());
+  await snap('cost-register-blocked');
+  await button(register, '취소').click();
+  t.check('… 취소 closes it', await gone(register));
+  t.check('… the file and its backup are as they were', await untouched());
+
+  // the file changes after the dialog read it: 등록 reads it again, writes nothing and shows why
+  await t.seedFile([CATALOG], before);
+  await act('showDialog', 'register', { rowIds: ['r3'] });
+  t.check('a catalogue the program can write back: 등록 is on', await until(() => button(register, '등록').isEnabled()));
+  t.check('… and nothing is said against it', (await lossNotice.count()) === 0);
+  await t.seedFile([CATALOG], lossyBytes);
+  await button(register, '등록').click();
+  t.check('… once the file has another sheet, 등록 says it did not register',
+    await seen(toast(page, '지워지는 내용이 있어 등록하지 않았습니다')));
+  t.check('… keeps the dialog open and now says why', await seen(lossLine('다른 시트 1개가 지워집니다: 공급사')));
+  t.check('… with 등록 off', await until(() => button(register, '등록').isDisabled()));
+  t.check('… and writes nothing: the file and its backup are as they were', await untouched());
+  await button(register, '취소').click();
+  t.check('… 취소 closes it', await gone(register));
+  await t.seedFile([CATALOG], before);
+  await clearToasts();
 
   // ---- 8. a final quote is read-only ------------------------------------------------------------------------
   const finalQuote = sampleQuote();

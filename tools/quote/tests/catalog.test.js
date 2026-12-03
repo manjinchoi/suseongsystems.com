@@ -193,6 +193,7 @@ test('round trip: build -> write -> read gives the rows back', () => {
   const rows = sampleRows();
   const result = roundTrip(rows, ['메모', '수량']);
   assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.losses, []);
   assert.deepEqual(result.extraHeaders, ['메모', '수량']);
   const expected = rows.map((r) => ({ ...r, extra: Object.fromEntries(Object.entries(r.extra).filter(([, v]) => v !== '')) }));
   assert.deepEqual(result.rows, expected);
@@ -215,6 +216,8 @@ test('read: header variants — 규격, 단가(원), spaces inside headers, full
     category: '구동', name: '시험 품목 A', spec: 'Ø50', unit: 'EA', price: 1150000, cost: 820500, basis: 'estimated',
     source: '견적 R1', date: '2026-11-20', remark: '참고',
   })]);
+  // the title is read past, but the program could not write it back
+  assert.deepEqual(result.losses, ['머리글 위의 값 1칸이 지워집니다: A1 "품목 단가 목록 (가상)"']);
   // '단가' without a unit is won; '사양' wins over a later '규격'
   const plain = readCatalog(rawTable([['가상 부품 B', '긴 축', 'Ø20', 780000]], ['품명', '사양', '규격', '단가']));
   assert.deepEqual(plain.rows[0], row({ name: '가상 부품 B', spec: '긴 축', price: 780000, extra: { 규격: 'Ø20' } }));
@@ -243,6 +246,12 @@ test('read: a hand-edited file — date cell, text in the price column, a gap li
     row({ name: '시험 품목 A', unit: 'EA', price: 1150000, cost: 820000, basis: 'confirmed', date: '2026-11-20' }),
     row({ name: '시험 품목 C', unit: '식', remark: '추후 협의' }),
     row({ name: '가상 부품 B', unit: 'SET', price: 1150000, cost: 820000 }),
+  ]);
+  // writing this file back would drop the other sheet, the line without 품명 and the text price
+  assert.deepEqual(result.losses, [
+    '다른 시트 1개가 지워집니다: 메모',
+    '품명 없는 행의 값 6칸이 지워집니다: A6 "구동" 외 5칸',
+    '읽지 못한 값 1칸이 빈칸이 됩니다: E4 "협의"',
   ]);
 });
 
@@ -362,17 +371,16 @@ test('read: extra columns in column order, repeated headers numbered, columns wi
     row({ name: '시험 품목 A', price: 1, remark: '비고 1', extra: { 메모: '첫 메모', '메모 (2)': '둘째 메모', 비고: '비고 2', 2027: '2027-01-04' } }),
     row({ name: '가상 부품 B', price: 2, extra: { 메모: 12.5, 2027: 'TRUE' } }),
   ]);
-  assert.deepEqual(result.issues, [
-    '머리글이 없는 열(E)의 값은 읽지 않았습니다. 프로그램이 단가표를 저장하면 그 값은 빠집니다.',
-  ]);
+  assert.deepEqual(result.issues, ['머리글이 없는 열(E)의 값은 읽지 않았습니다. 머리글을 넣으면 읽습니다.']);
+  assert.deepEqual(result.losses, ['머리글 없는 열의 값 1칸이 지워집니다: E2 "머리글 없음"']);
   // what the program writes back reads the same again
   const again = roundTrip(result.rows, result.extraHeaders);
-  assert.deepEqual(again, { rows: result.rows, extraHeaders: result.extraHeaders, issues: [] });
+  assert.deepEqual(again, { rows: result.rows, extraHeaders: result.extraHeaders, issues: [], losses: [] });
 });
 
 test('read: no header row in the top 10 rows, and odd input, give the fixed issue without throwing', () => {
   const late = rawOf([{ name: CATALOG_SHEET, grid: [...Array.from({ length: 10 }, () => ['']), ['품명', '단가'], ['a', 1]] }]);
-  const none = { rows: [], extraHeaders: [], issues: [NO_HEADER_ISSUE] };
+  const none = { rows: [], extraHeaders: [], issues: [NO_HEADER_ISSUE], losses: [] };
   assert.equal(NO_HEADER_ISSUE, '품목단가표에서 "품명"·"단가" 머리글을 찾지 못했습니다.');
   assert.deepEqual(readCatalog(late), none);
   assert.deepEqual(readCatalog(rawOf([{ name: CATALOG_SHEET, grid: [['품명', '수량'], ['a', 1]] }])), none);
@@ -382,6 +390,137 @@ test('read: no header row in the top 10 rows, and odd input, give the fixed issu
   // row 10 is still in reach
   const tenth = rawOf([{ name: CATALOG_SHEET, grid: [...Array.from({ length: 9 }, () => ['']), ['품명', '단가'], ['a', 1]] }]);
   assert.deepEqual(readCatalog(tenth).rows, [row({ name: 'a', price: 1 })]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// losses: what writing the file back would drop or change (the program then does not write it)
+
+/** A picture as readXlsx lists it. */
+const picture = (sheet, r, c) => ({
+  sheet, name: `image${r}${c}.png`, mime: 'image/png', bytes: new Uint8Array(8), r, c,
+});
+
+test('losses: a file the program wrote has none — also an empty list and extra headers that look like known ones', () => {
+  assert.deepEqual(roundTrip(sampleRows(), ['메모', '수량']).losses, []);
+  assert.deepEqual(roundTrip([]).losses, []);
+  const lookalike = [row({ name: '시험 품목 A', price: 1000, extra: { 규격: 'Ø50', 단가: 5, 기준일: '2026-11-20' } })];
+  assert.deepEqual(roundTrip(lookalike, ['규격', '단가', '기준일']), {
+    rows: lookalike, extraHeaders: ['규격', '단가', '기준일'], issues: [], losses: [],
+  });
+});
+
+test('losses: other sheets that hold something are named (hidden ones marked); 안내, empty sheets and the table are not', () => {
+  const raw = rawOf([
+    { name: '공급사', grid: [['가상전자(주)', '견적 담당 부서']] },
+    { name: CATALOG_SHEET, grid: [['품명', '단가'], ['시험 품목 A', 1]] },
+    { name: '빈 시트', grid: [['', '   ']] },
+    { name: GUIDE_SHEET, grid: [['손으로 고친 안내']] },
+    { name: '계산', hidden: true, grid: [[undefined, { v: 3, f: '1+2' }]] },
+  ]);
+  const result = readCatalog(raw);
+  assert.deepEqual(result.rows, [row({ name: '시험 품목 A', price: 1 })]);
+  assert.deepEqual(result.losses, ['다른 시트 2개가 지워집니다: 공급사, 계산(숨김)']);
+  const many = rawOf([
+    { name: CATALOG_SHEET, grid: [['품명', '단가'], ['a', 1]] },
+    ...Array.from({ length: 7 }, (_, i) => ({ name: `메모${i + 1}`, grid: [['가상 메모']] })),
+  ]);
+  assert.deepEqual(readCatalog(many).losses, ['다른 시트 7개가 지워집니다: 메모1, 메모2, 메모3, 메모4, 메모5 외 2개']);
+  // the table is on another sheet: the sheet named 품목단가표 is replaced, so its content counts
+  const elsewhere = rawOf([
+    { name: CATALOG_SHEET, grid: [['이 시트에는 설명만 있습니다']] },
+    { name: '목록', grid: [['품명', '단가'], ['a', 1]] },
+  ]);
+  assert.deepEqual(readCatalog(elsewhere).losses, ['다른 시트 1개가 지워집니다: 품목단가표']);
+});
+
+test('losses: values above the header, in columns without a header and in rows without 품명 (the first rows listed)', () => {
+  const raw = rawOf([{
+    name: CATALOG_SHEET,
+    grid: [
+      ['가상 단가표 (참고용) — 사내 검토용으로만 씁니다'],
+      [...CATALOG_HEADERS],
+      ['■ 센서류'],
+      ['', '가상 근접 센서', '', 'EA', 85, ...Array(5).fill(undefined), '머리글 없는 메모'],
+      [undefined, '  ', ...Array(7).fill(undefined), '※ 위 단가는 부가세 별도'],
+      ['', '', '   '],
+    ],
+  }]);
+  const result = readCatalog(raw);
+  assert.deepEqual(result.rows, [row({ name: '가상 근접 센서', unit: 'EA', price: 85000 })]);
+  assert.deepEqual(result.losses, [
+    '머리글 위·머리글 없는 열·품명 없는 행의 값 4칸이 지워집니다: A1 "가상 단가표 (참고용) — 사내 검토…", A3 "■ 센서류", '
+      + 'K4 "머리글 없는 메모" 외 1칸',
+  ]);
+  assert.deepEqual(result.issues, ['머리글이 없는 열(K)의 값은 읽지 않았습니다. 머리글을 넣으면 읽습니다.']);
+  // only rows without 품명: each row is listed once, by its first cell
+  const nameless = readCatalog(rawTable([
+    ['구동', '', 'Ø50', 'EA', 300],
+    ['', '시험 품목 A', '', 'EA', 1],
+    ['', '', '', '', { v: 0, f: '0' }],
+  ]));
+  assert.deepEqual(nameless.losses, ['품명 없는 행의 값 5칸이 지워집니다: A2 "구동", E4 "0" 외 3칸']);
+});
+
+test('losses: formulas whose value the program keeps are counted once, as formulas', () => {
+  const result = readCatalog(rawTable([
+    ['', '시험 품목 A', '', 'EA', { v: 1150, f: 'C9*1.1' }, 820, '', '', '', { v: '참고', sharedFormula: true }],
+    ['', { v: '가상 부품 B', f: '"가상 부품 "&"B"' }, '', 'SET', 2],
+    ['', '시험 품목 C', '', 'EA', { v: 3, f: '1+2' }],
+    ['', '시험 품목 D', '', 'EA', { v: 4, f: '2+2' }],
+    [{ v: '■ 소계', f: '"■ 소계"' }, '', '', '', { v: 3150, f: 'SUM(E2:E3)' }],
+  ]));
+  assert.deepEqual(result.rows.map((r) => [r.name, r.price, r.remark]), [
+    ['시험 품목 A', 1150000, '참고'], ['가상 부품 B', 2000, ''], ['시험 품목 C', 3000, ''], ['시험 품목 D', 4000, ''],
+  ]);
+  assert.deepEqual(result.losses, [
+    '품명 없는 행의 값 2칸이 지워집니다: A6 "■ 소계" 외 1칸',
+    '수식 5칸이 값으로 바뀝니다: E2, J2, B3 외 2칸',
+  ]);
+  assert.deepEqual(result.issues, []);
+  // a formula in the header row is one too
+  const header = rawTable([['시험 품목 A', 1]], ['품명', { v: '단가', f: '"단가"' }]);
+  assert.deepEqual(readCatalog(header).losses, ['수식 1칸이 값으로 바뀝니다: B1']);
+});
+
+test('losses: values the reader could not take over — amounts, 근거 등급, 기준일, error values, formulas without a value', () => {
+  const result = readCatalog(rawTable([
+    ['', '시험 품목 A', '', 'EA', '별도협의', true, '견적', '', '작년', '', null],
+    ['', '시험 품목 B', null, 'EA', ',', 1e300, '', '', 46359],
+  ], [...CATALOG_HEADERS, '메모']));
+  assert.deepEqual(result.rows.map((r) => [r.spec, r.price, r.cost, r.basis, r.date, r.extra]), [
+    ['', null, null, '', '', {}], ['', null, null, '', '', {}],
+  ]);
+  assert.deepEqual(result.losses, ['읽지 못한 값 9칸이 빈칸이 됩니다: E2 "별도협의", F2 "TRUE", G2 "견적" 외 6칸']);
+  // what an error value and a formula without a stored value are shown as
+  const odd = readCatalog(rawTable([['', 'a', null, '', { v: null, f: 'C99*1.1' }, { v: null, sharedFormula: true }]]));
+  assert.deepEqual(odd.losses, ['읽지 못한 값 3칸이 빈칸이 됩니다: C2 (오류), E2 "=C99*1.1", F2 (수식)']);
+  assert.deepEqual(odd.issues, ['2행: 단가 수식의 값을 읽지 못했습니다', '2행: 원가 수식의 값을 읽지 못했습니다']);
+  // an amount rounded to whole won is reported as an issue, it is no loss
+  assert.deepEqual(readCatalog(rawTable([['', 'r', '', '', 1.0005]])).losses, []);
+});
+
+test('losses: pictures, on any sheet', () => {
+  const raw = rawTable([['', '시험 품목 A', '', 'EA', 1]]);
+  raw.images = [picture(CATALOG_SHEET, 0, 11), picture(GUIDE_SHEET, 0, 0)];
+  assert.deepEqual(readCatalog(raw).losses, ['그림 2개가 지워집니다']);
+});
+
+test('losses: one line per kind, always in the same order', () => {
+  const raw = rawOf([
+    { name: '메모', grid: [['가상 메모']] },
+    {
+      name: CATALOG_SHEET,
+      grid: [[...CATALOG_HEADERS], ['', '시험 품목 A', '', 'EA', '협의', { v: 820, f: 'E9' }], ['■ 센서류']],
+    },
+  ]);
+  raw.images = [picture('메모', 1, 0)];
+  assert.deepEqual(readCatalog(raw).losses, [
+    '다른 시트 1개가 지워집니다: 메모',
+    '품명 없는 행의 값 1칸이 지워집니다: A3 "■ 센서류"',
+    '수식 1칸이 값으로 바뀝니다: F2',
+    '읽지 못한 값 1칸이 빈칸이 됩니다: E2 "협의"',
+    '그림 1개가 지워집니다',
+  ]);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -497,6 +636,7 @@ test('register: quote rows -> merge -> workbook -> read again', () => {
   assert.deepEqual([merged.added, merged.updated], [4, 1]);
   const read = roundTrip(merged.rows, existing.extraHeaders);
   assert.deepEqual(read.issues, []);
+  assert.deepEqual(read.losses, []);
   assert.deepEqual(read.rows, merged.rows);
   assert.deepEqual(read.rows[0], row({
     category: '구동', name: '구동부 재조립', spec: '3.7kW 모터', unit: 'SET', price: 1150000, basis: 'estimated',
@@ -515,6 +655,7 @@ test('5,000 rows: build, write and read in under 5 s', () => {
   const ms = performance.now() - start;
   assert.ok(ms < 5000, `took ${Math.round(ms)} ms`);
   assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.losses, []);
   assert.equal(result.rows.length, 5000);
   assert.deepEqual(result.rows[4321], rows[4321]);
   assert.deepEqual(result.rows.at(-1), rows.at(-1));

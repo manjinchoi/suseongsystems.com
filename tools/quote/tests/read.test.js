@@ -189,6 +189,183 @@ function breakEntry(bytes, entryName) {
   return out;
 }
 
+/** Makes the local header and the zip directory both claim another unpacked size for an entry (data unchanged). */
+function declareSizeEverywhere(bytes, entryName, size) {
+  const out = declareSize(bytes, entryName, size);
+  const view = new DataView(out.buffer);
+  view.setUint32(view.getUint32(directoryOffset(out, entryName) + 42, true) + 22, size, true);
+  return out;
+}
+
+/** The entries of a zip written by zipSync (no ZIP64 fields, no data descriptors), with their packed data. */
+function zipEntries(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (view.getUint32(end, true) !== 0x06054b50) end -= 1;
+  const entries = [];
+  for (let i = 0, at = view.getUint32(end + 16, true); i < view.getUint16(end + 10, true); i += 1) {
+    const nameLength = view.getUint16(at + 28, true);
+    const local = view.getUint32(at + 42, true);
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const packedSize = view.getUint32(at + 20, true);
+    entries.push({
+      flags: view.getUint16(at + 8, true),
+      method: view.getUint16(at + 10, true),
+      stamp: view.getUint32(at + 12, true),
+      crc: view.getUint32(at + 16, true),
+      packedSize,
+      size: view.getUint32(at + 24, true),
+      name: bytes.slice(at + 46, at + 46 + nameLength),
+      data: bytes.slice(start, start + packedSize),
+    });
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return entries;
+}
+
+/**
+ * The same entries written again the way other zip writers do it.
+ * zip64: 'local' | 'central' | 'all' — sizes (and offsets) given as 0xFFFFFFFF with the real values in a ZIP64
+ *   extra field: in the local headers, in the zip directory (without a ZIP64 end record), or in both (with one);
+ * descriptors: CRC and sizes left out of the local headers (flag bit 3) and written after the packed data;
+ * tail: { entryName: bytes } added after the packed data of that entry (its packed size includes them).
+ */
+function rezip(bytes, { zip64 = '', descriptors = false, tail = {} } = {}) {
+  const local64 = zip64 === 'local' || zip64 === 'all';
+  const central64 = zip64 === 'central' || zip64 === 'all';
+  const chunks = [];
+  let offset = 0;
+  const put = (part) => {
+    chunks.push(part);
+    offset += part.length;
+  };
+  const record = (size, fill) => {
+    const part = new Uint8Array(size);
+    fill(new DataView(part.buffer));
+    return part;
+  };
+  const u64 = (view, at, value) => {
+    view.setUint32(at, value % 0x100000000, true);
+    view.setUint32(at + 4, Math.floor(value / 0x100000000), true);
+  };
+  const directory = [];
+  for (const original of zipEntries(bytes)) {
+    const extraData = tail[new TextDecoder().decode(original.name)];
+    const entry = { ...original };
+    if (extraData) {
+      entry.data = new Uint8Array(original.data.length + extraData.length);
+      entry.data.set(original.data);
+      entry.data.set(extraData, original.data.length);
+      entry.packedSize = entry.data.length;
+    }
+    const at = offset;
+    const flags = entry.flags | (descriptors ? 8 : 0);
+    const extra = !local64 ? new Uint8Array(0) : record(20, (v) => {
+      v.setUint16(0, 1, true);
+      v.setUint16(2, 16, true);
+      u64(v, 4, descriptors ? 0 : entry.size);
+      u64(v, 12, descriptors ? 0 : entry.packedSize);
+    });
+    put(record(30, (v) => {
+      v.setUint32(0, 0x04034b50, true);
+      v.setUint16(4, 45, true);
+      v.setUint16(6, flags, true);
+      v.setUint16(8, entry.method, true);
+      v.setUint32(10, entry.stamp, true);
+      v.setUint32(14, descriptors ? 0 : entry.crc, true);
+      v.setUint32(18, local64 ? 0xFFFFFFFF : (descriptors ? 0 : entry.packedSize), true);
+      v.setUint32(22, local64 ? 0xFFFFFFFF : (descriptors ? 0 : entry.size), true);
+      v.setUint16(26, entry.name.length, true);
+      v.setUint16(28, extra.length, true);
+    }));
+    put(entry.name);
+    put(extra);
+    put(entry.data);
+    if (descriptors) {
+      put(record(local64 ? 24 : 16, (v) => {
+        v.setUint32(0, 0x08074b50, true);
+        v.setUint32(4, entry.crc, true);
+        if (local64) {
+          u64(v, 8, entry.packedSize);
+          u64(v, 16, entry.size);
+        } else {
+          v.setUint32(8, entry.packedSize, true);
+          v.setUint32(12, entry.size, true);
+        }
+      }));
+    }
+    directory.push({ ...entry, flags, at });
+  }
+  const start = offset;
+  for (const entry of directory) {
+    const extra = !central64 ? new Uint8Array(0) : record(28, (v) => {
+      v.setUint16(0, 1, true);
+      v.setUint16(2, 24, true);
+      u64(v, 4, entry.size);
+      u64(v, 12, entry.packedSize);
+      u64(v, 20, entry.at);
+    });
+    put(record(46, (v) => {
+      v.setUint32(0, 0x02014b50, true);
+      v.setUint16(4, 45, true);
+      v.setUint16(6, 45, true);
+      v.setUint16(8, entry.flags, true);
+      v.setUint16(10, entry.method, true);
+      v.setUint32(12, entry.stamp, true);
+      v.setUint32(16, entry.crc, true);
+      v.setUint32(20, central64 ? 0xFFFFFFFF : entry.packedSize, true);
+      v.setUint32(24, central64 ? 0xFFFFFFFF : entry.size, true);
+      v.setUint16(28, entry.name.length, true);
+      v.setUint16(30, extra.length, true);
+      v.setUint32(42, central64 ? 0xFFFFFFFF : entry.at, true);
+    }));
+    put(entry.name);
+    put(extra);
+  }
+  const size = offset - start;
+  const count = directory.length;
+  if (zip64 === 'all') {
+    const end64 = offset;
+    put(record(56, (v) => {
+      v.setUint32(0, 0x06064b50, true);
+      u64(v, 4, 44);
+      v.setUint16(12, 45, true);
+      v.setUint16(14, 45, true);
+      u64(v, 24, count);
+      u64(v, 32, count);
+      u64(v, 40, size);
+      u64(v, 48, start);
+    }));
+    put(record(20, (v) => {
+      v.setUint32(0, 0x07064b50, true);
+      u64(v, 8, end64);
+      v.setUint32(16, 1, true);
+    }));
+  }
+  const wide = zip64 === 'all';
+  put(record(22, (v) => {
+    v.setUint32(0, 0x06054b50, true);
+    v.setUint16(8, wide ? 0xFFFF : count, true);
+    v.setUint16(10, wide ? 0xFFFF : count, true);
+    v.setUint32(12, wide ? 0xFFFFFFFF : size, true);
+    v.setUint32(16, wide ? 0xFFFFFFFF : start, true);
+  }));
+  const out = new Uint8Array(offset);
+  let at = 0;
+  for (const part of chunks) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+let zerosCache = null;
+/** 64 MiB of zero bytes: DEFLATE packs them about 1000 to 1. */
+function zeros() {
+  zerosCache ??= new Uint8Array(64 * 1024 * 1024);
+  return zerosCache;
+}
+
 function utf16(text, littleEndian) {
   const out = new Uint8Array(2 + text.length * 2);
   out.set(littleEndian ? [0xFF, 0xFE] : [0xFE, 0xFF]);
@@ -1029,6 +1206,66 @@ test('decompression bombs are refused before anything is unpacked', () => {
   assert.ok(padded.length < 20_000);
   assert.equal(codeOf(() => readXlsx(padded, { maxUnzippedBytes: 100_000 })), 'too-large');
   assert.equal(readXlsx(padded).sheets.length, 2);
+});
+
+test('a part that unpacks to more than its directory entry says is stopped early: too-large, well under a second', () => {
+  // _rels/.rels is always unpacked; sheet1.xml is a part the workbook needs. Each holds 64 MiB of zeros (about
+  // 64 KB packed) while the local header and the zip directory both claim 1,000 bytes.
+  for (const name of ['_rels/.rels', 'xl/worksheets/sheet1.xml']) {
+    const bomb = declareSizeEverywhere(zip({ ...excelLike(), [name]: zeros() }), name, 1000);
+    assert.ok(bomb.length < 100_000, `${name}: ${bomb.length} bytes`);
+    const start = performance.now();
+    assert.equal(codeOf(() => readXlsx(bomb)), 'too-large', name);
+    const ms = performance.now() - start;
+    assert.ok(ms < 500, `${name}: ${Math.round(ms)} ms`);
+  }
+});
+
+test('an entry may unpack to exactly the size it declares, not one byte more, packed or stored', () => {
+  const sheet = sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>');
+  const size = strToU8(sheet).length;
+  const name = 'xl/worksheets/sheet1.xml';
+  for (const content of [sheet, [strToU8(sheet), { level: 0 }]]) {
+    const good = zip(tinyPackage(content));
+    assert.equal(at(readXlsx(declareSizeEverywhere(good, name, size)).sheets[0], 'A1').v, 1);
+    assert.equal(codeOf(() => readXlsx(declareSizeEverywhere(good, name, size - 1))), 'too-large');
+    // claiming more than there is stays harmless: the part is what the data holds
+    assert.equal(readXlsx(declareSizeEverywhere(good, name, size + 5000)).sheets[0].cells.size, 1);
+  }
+});
+
+test('zip variants of other writers read the same: ZIP64 extra fields, data descriptors', () => {
+  for (const files of [richLike(), excelLike()]) {
+    const plain = zip(files);
+    const expected = readXlsx(plain);
+    for (const options of [
+      { zip64: 'all' }, { zip64: 'local' }, { zip64: 'central' }, { descriptors: true },
+      { descriptors: true, zip64: 'all' }, { descriptors: true, zip64: 'local' },
+    ]) {
+      const variant = rezip(plain, options);
+      assert.notDeepEqual(variant, plain);
+      assert.deepEqual(readXlsx(variant), expected, JSON.stringify(options));
+    }
+  }
+  // a ZIP64 field that is missing leaves the all-ones value, which no file of ours can have
+  const lost = rezip(zip(tinyPackage(sheetXml(''))), { zip64: 'central' });
+  const view = new DataView(lost.buffer);
+  const record = directoryOffset(lost, 'xl/worksheets/sheet1.xml');
+  view.setUint16(record + 46 + view.getUint16(record + 28, true), 0x5455, true);   // the extra field gets another id
+  assert.equal(codeOf(() => readXlsx(lost)), 'too-large');
+});
+
+test('bytes after the end of a packed part are left alone, but not without limit', () => {
+  const name = 'xl/worksheets/sheet1.xml';
+  const plain = zip(tinyPackage(sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>')));
+  const junk = (length) => new Uint8Array(length).fill(0x55);
+  assert.equal(at(readXlsx(rezip(plain, { tail: { [name]: junk(1000) } })).sheets[0], 'A1').v, 1);
+  // a long run of input that gives no output is no stream a packer writes (and costs the inflater a copy each time)
+  const long = rezip(plain, { tail: { [name]: junk(5_000_000) } });
+  const start = performance.now();
+  assert.equal(codeOf(() => readXlsx(long)), 'bad-xml');
+  const ms = performance.now() - start;
+  assert.ok(ms < 500, `${Math.round(ms)} ms`);
 });
 
 test('the number of cells, merges and shared strings is capped', () => {
