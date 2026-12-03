@@ -170,6 +170,12 @@
   overflow: auto;
 }
 
+/* The pane scrolls; its parts keep their height. Without this a part that scrolls on its own (the tab strip) is
+   squeezed to nothing when the content is taller than the pane, and the tabs can no longer be reached. */
+.ed-main > * {
+  flex-shrink: 0;
+}
+
 .ed-head {
   display: flex;
   flex-wrap: wrap;

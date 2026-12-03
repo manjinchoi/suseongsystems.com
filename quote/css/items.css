@@ -1,1 +1,383 @@
 /* 견적 작성 — 내역 표 */
+
+.grid-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+/* ---- Toolbar ---- */
+.grid-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.grid-tools__gap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.grid-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.grid-unit__label {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+/* ---- Why an entry was refused ---- */
+.grid-error {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-small);
+}
+
+/* ---- The grid: its own scroll box, the header row stays on top ----
+   (items-tab.js sets max-height to the room left in the editor pane; the value here is the fallback) */
+.grid-scroll {
+  min-height: 240px;
+  max-height: calc(100vh - 250px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.grid-table {
+  width: 100%;
+  min-width: 780px; /* 품명 keeps at least 150 px; narrower panes scroll the grid sideways */
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: var(--fs-small);
+}
+
+/* 품명 (grid-w-name) takes what the other columns leave. */
+.grid-w-tick { width: 28px; }
+.grid-w-no { width: 34px; }
+.grid-w-spec { width: 112px; }
+.grid-w-qty { width: 56px; }
+.grid-w-unit { width: 52px; }
+.grid-w-price { width: 80px; }
+.grid-w-amount { width: 88px; }
+.grid-w-basis { width: 66px; }
+.grid-w-remark { width: 84px; }
+.grid-w-menu { width: 32px; }
+
+.grid-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 30px;
+  padding: 0 var(--sp-2);
+  background: var(--brand-deep);
+  color: var(--on-brand);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-table thead th.grid-th-num {
+  text-align: right;
+}
+
+.grid-table td {
+  height: 34px;
+  padding: 2px var(--sp-1);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+/* The cell controls look like text until they are pointed at or have the focus. */
+.grid-table .ui-input,
+.grid-table .ui-select__control {
+  border-color: transparent;
+  background: transparent;
+}
+
+.grid-table .ui-input {
+  padding: 0 6px;
+}
+
+.grid-table .ui-select--sm .ui-select__control {
+  padding-left: 6px;
+  padding-right: 20px;
+}
+
+/* The list arrow shows only where it can be used (pointed at, focused). */
+.grid-table .ui-select::after {
+  right: 8px;
+  opacity: 0;
+}
+
+.grid-table .ui-select:hover::after,
+.grid-table .ui-select:focus-within::after {
+  opacity: 1;
+}
+
+/* No drop-down arrow in the unit cell (it would cover the unit); the list still opens while typing. */
+.grid-table input[list]::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+.grid-table .ui-input:hover:where(:not(:disabled)),
+.grid-table .ui-select__control:hover:where(:not(:disabled)) {
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+}
+
+.grid-table .ui-input:focus,
+.grid-table .ui-select__control:focus {
+  border-color: var(--brand);
+  background: var(--surface-raised);
+}
+
+.grid-table .ui-input:focus-visible,
+.grid-table .ui-select__control:focus-visible {
+  outline-offset: -1px;
+}
+
+.grid-table .ui-input[aria-invalid="true"] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.grid-table .ui-input:disabled,
+.grid-table .ui-select__control:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  cursor: default;
+}
+
+.grid-table .ui-select:has(.ui-select__control:disabled)::after {
+  display: none;
+}
+
+/* A cell scrolled to sits below the header row, not under it. */
+.grid-table [data-col] {
+  scroll-margin-top: 36px;
+}
+
+.grid-select {
+  display: block;
+  width: 100%;
+}
+
+.grid-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.grid-cell > .ui-input {
+  flex: 1 1 auto;
+}
+
+.grid-mark {
+  flex: none;
+}
+
+/* ---- Columns ---- */
+.grid-c-tick {
+  text-align: center;
+}
+
+.grid-c-tick .ui-check__box {
+  margin: 0;
+}
+
+.grid-c-no {
+  padding-right: var(--sp-2);
+  color: var(--ink-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.grid-c-qty,
+.grid-c-price,
+.grid-c-amount {
+  text-align: right;
+}
+
+.grid-table td.grid-c-amount {
+  padding-right: var(--sp-3);
+  white-space: nowrap;
+}
+
+.grid-ro {
+  display: block;
+  padding: 0 var(--sp-2);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-table td.grid-c-menu {
+  padding: 0 2px;
+  text-align: center;
+}
+
+/* M/D row: 인원 and 일수 in the spec cell, the rate list under the price. */
+.grid-md {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.grid-md .grid-md__num {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  padding: 0 var(--sp-1);
+}
+
+.grid-md__unit {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.grid-price {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.grid-basis {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.grid-source {
+  padding: 0 var(--sp-1);
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-recheck {
+  align-self: flex-start;
+  white-space: nowrap;
+}
+
+/* ---- Lines ---- */
+.grid-row:hover > td,
+.grid-row:focus-within > td {
+  background: var(--surface);
+}
+
+.grid-group > td {
+  border-top: 1px solid var(--line-strong);
+  background: var(--brand-soft);
+}
+
+.grid-group .grid-c-no {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.grid-group .grid-c-name .ui-input {
+  font-weight: 600;
+}
+
+.grid-group .grid-sum {
+  font-weight: 600;
+}
+
+.grid-c-lump {
+  text-align: center;
+}
+
+.grid-moves {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.grid-row--note .grid-c-no {
+  text-align: center;
+}
+
+.grid-empty td {
+  height: auto;
+  padding: var(--sp-8) var(--sp-4);
+  color: var(--ink-muted);
+  text-align: center;
+  white-space: normal;
+}
+
+/* ---- Row menu ---- */
+.grid-menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 208px;
+  padding: var(--sp-1) 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.grid-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  height: var(--control-h-sm);
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.grid-menu__item:hover:where(:not(:disabled)),
+.grid-menu__item:focus-visible {
+  background: var(--brand-soft);
+}
+
+.grid-menu__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.grid-menu__item:disabled {
+  color: var(--ink-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.grid-menu__item.is-danger {
+  color: var(--danger);
+}
+
+.grid-menu__keys {
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+}
