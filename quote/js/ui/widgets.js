@@ -96,6 +96,8 @@ const BUTTON_KINDS = ['default', 'primary', 'ghost', 'danger'];
 /**
  * A push button. Main element: `<button>`.
  *
+ * A toggle is an ordinary Button with `aria-pressed="true"|"false"`; the pressed state is drawn brand-soft.
+ *
  * @param {object} props
  * @param {'default'|'primary'|'ghost'|'danger'} [props.kind='default']  default = white with a hairline;
  *   primary = brand fill (one per view: the action the screen is for); ghost = text only (secondary actions
@@ -109,7 +111,6 @@ const BUTTON_KINDS = ['default', 'primary', 'ghost', 'danger'];
  * @param {boolean} [props.autoFocus]  the button a Dialog should focus first (instead of its first control)
  * @param {string} [props.class]
  * @param {*} [props.children]  the label; a `<kbd>` inside is drawn as a small shortcut hint
- * A toggle is an ordinary Button with `aria-pressed="true"|"false"`; the pressed state is drawn brand-soft.
  */
 export function Button({
   kind = 'default', size = 'md', type = 'button', disabled = false, onClick, title, ariaLabel, autoFocus = false,
@@ -187,14 +188,18 @@ export function Field({ label, hint, error, required = false, class: extra, chil
         <${FieldContext.Provider} value=${context}>${children}<//>
       </div>
       ${hasNote && html`
-        <p class=${invalid ? 'ui-field__error' : 'ui-field__hint'} id=${context.noteId} role=${invalid ? 'alert' : undefined}>${note}</p>`}
+        <p
+          class=${invalid ? 'ui-field__error' : 'ui-field__hint'}
+          id=${context.noteId}
+          role=${invalid ? 'alert' : undefined}
+        >${note}</p>`}
     </div>`;
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // text fields
 
-let focusedField = null;
+let focusedField = null; // { el, commit, isDirty } of the kit text field that has the focus
 
 /**
  * Hands the text being typed in the focused kit text field to its `onCommit` right now, without moving the
@@ -209,24 +214,49 @@ export function commitPendingInput() {
 }
 
 /**
+ * True while the focused kit text field holds text that differs from what its caller has. A global Ctrl+Z
+ * handler can use it to leave the key to the browser (which then undoes the typing) and to undo the last change
+ * of the data only when nothing is being typed.
+ *
+ * @returns {boolean}
+ */
+export function hasPendingInput() {
+  return Boolean(focusedField && document.activeElement === focusedField.el && focusedField.isDirty());
+}
+
+// How many of the texts typed in one edit are remembered (see shownText() below).
+const SEEN_MAX = 200;
+
+/**
  * The editing rules shared by the three text fields. While the user is typing, the DOM element owns the text
  * (the widget never writes into it, so a composing syllable is never disturbed); otherwise the element shows
  * `value`. `latest.current` are the newest props, `redraw` renders the widget again.
  */
 function createTextField(el, latest, redraw, { multiline, selectOnFocus }) {
-  let edit = null; // { base, seen } while the field holds text its caller has not been handed
+  // While the field holds text its caller has not been handed: { base, seen }. `base` is the text the edit
+  // started from, `seen` the texts typed since (the latest SEEN_MAX of them).
+  let edit = null;
   let reselect = false;
   let pressedToFocus = false;
 
-  const asLine = (value) => (multiline ? toText(value).replace(/\r\n?/g, '\n') : toText(value).replace(/\r\n?|\n/g, ' '));
-  const propText = () => asLine(latest.current.value);
+  // `value` as the element will hold it: one line for an input, "\n" line breaks for a text area.
+  const propText = () => {
+    const text = toText(latest.current.value);
+    return multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/\r\n?|\n/g, ' ');
+  };
 
-  /** Text to render. An edit is dropped when `value` moves to something the user did not type (undo, another record). */
+  /**
+   * Text to render. During an edit that is the element's own text, as long as `value` is the text the edit
+   * started from or one the user typed since (a caller that follows onInput, maybe a little behind). When
+   * `value` moves to anything else — an undo, another record, a change made elsewhere — the edit is dropped.
+   */
   function shownText() {
     const text = propText();
-    if (edit && !(el.current && edit.seen.has(text))) edit = null;
+    if (edit && !(el.current && (text === edit.base || edit.seen.has(text)))) edit = null;
     return edit ? el.current.value : text;
   }
+
+  const isDirty = () => Boolean(edit && el.current && el.current.value !== edit.base);
 
   function commit() {
     if (!edit || !el.current) return false;
@@ -262,16 +292,15 @@ function createTextField(el, latest, redraw, { multiline, selectOnFocus }) {
     },
     onInput(event) {
       const text = event.currentTarget.value;
-      if (!edit) {
-        const base = propText();
-        edit = { base, seen: new Set([base]) };
-      }
+      if (!edit) edit = { base: propText(), seen: new Set() };
+      edit.seen.delete(text); // typed again: it becomes the newest
       edit.seen.add(text);
+      if (edit.seen.size > SEEN_MAX) edit.seen.delete(edit.seen.values().next().value);
       const { onInput } = latest.current;
       if (onInput) onInput(text, event);
     },
     onFocus(event) {
-      focusedField = { el: el.current, commit };
+      focusedField = { el: el.current, commit, isDirty };
       if (selectOnFocus) el.current.select();
       const { onFocus } = latest.current;
       if (onFocus) onFocus(event);
@@ -364,6 +393,8 @@ function useTextField(props, options) {
       onFocus: handlers.onFocus,
       onBlur: handlers.onBlur,
       onKeyDown: handlers.onKeyDown,
+      onMouseDown: handlers.onMouseDown,
+      onMouseUp: handlers.onMouseUp,
     },
   };
 }
@@ -381,9 +412,14 @@ const NUMBER_LINE = { multiline: false, selectOnFocus: true };
  * Do not change the text inside `onInput` (trim, upper-case …): writing into a field while a Korean syllable is
  * being composed breaks the syllable. Tidy the text in `onCommit` instead; the field then shows what you kept.
  *
+ * Escape puts back the text the edit started with (and eats the key only then, so Escape still closes a dialog
+ * when nothing was typed). Browser auto-fill and spell checking are off unless `autocomplete` / `spellcheck`
+ * are passed. Text that is still uncommitted when the field is removed from the screen is dropped.
+ *
  * @param {object} props
  * @param {string|number|null} props.value  the text to show while the user is not typing
- * @param {(text: string, event: InputEvent) => void} [props.onInput]  every change of the text
+ * @param {(text: string, event?: InputEvent) => void} [props.onInput]  every change of the text. When Escape
+ *   puts the old text back and `value` has followed the typing, it is called with that old text and no event.
  * @param {(text: string) => void} [props.onCommit]  editing ended (Enter, leaving the field,
  *   commitPendingInput()) and the text differs from the one the edit started with. Never fires twice for the
  *   same text, never fires while an input method is composing.
@@ -401,12 +437,10 @@ const NUMBER_LINE = { multiline: false, selectOnFocus: true };
  * @param {string} [props.ariaLabel]  name for screen readers when there is no Field label
  * @param {string} [props.name]
  * @param {'md'|'sm'} [props.size='md']  sm is 28 px high with 13 px text
- * @param {boolean} [props.autoFocus]  takes the focus when it appears; inside a Dialog it is the control focused first
+ * @param {boolean} [props.autoFocus]  takes the focus when it appears; inside a Dialog it is the control that is
+ *   focused first
  * @param {{current: any}|((el: HTMLInputElement|null) => void)} [props.inputRef]  gives the caller the element
  * @param {string} [props.class]
- * Escape puts back the text the edit started with (and eats the key only then, so Escape still closes a dialog
- * when nothing was typed). Browser auto-fill and spell checking are off unless `autocomplete` / `spellcheck`
- * are passed.
  */
 export function TextInput(props) {
   const { attributes } = useTextField(props, SINGLE_LINE);
@@ -423,6 +457,7 @@ export function TextInput(props) {
  *
  * Works like TextInput, except that Enter makes a new line: the text is committed when the field is left or
  * with Ctrl+Enter (⌘+Enter). Escape puts back the text the edit started with.
+ * Also understood, as in TextInput: onKeyDown, onFocus, onBlur, autoFocus, inputRef.
  *
  * @param {object} props
  * @param {string|null} props.value
@@ -435,7 +470,6 @@ export function TextInput(props) {
  * @param {string} [props.ariaLabel]
  * @param {string} [props.name]
  * @param {string} [props.class]
- * Also understood, as in TextInput: onKeyDown, onFocus, onBlur, autoFocus, inputRef.
  */
 export function TextArea(props) {
   const { attributes } = useTextField(props, MULTI_LINE);
@@ -455,6 +489,11 @@ export function TextArea(props) {
  * (parseMoney / parseDecimal), store the number and pass the formatted number back as `value`; when the text is
  * no number, leave `value` alone — the field goes back to it — and say why (a Field `error` or a toast).
  *
+ * Focusing the field (mouse or keyboard) selects all of it, so typing replaces the number; after a commit with
+ * Enter the new number is selected again. Escape restores the shown value and selects it.
+ * Also understood, as in TextInput: onInput, onEnter, onKeyDown, onFocus, onBlur, name, autoFocus, inputRef;
+ * `inputmode` can be passed to change the phone keyboard (default "decimal", which has no minus key on phones).
+ *
  * @param {object} props
  * @param {string|number|null} props.value  the formatted number to show, e.g. '1,200'
  * @param {(text: string) => void} [props.onCommit]  Enter or leaving the field, and only when the text differs
@@ -466,13 +505,9 @@ export function TextArea(props) {
  * @param {string} [props.ariaLabel]
  * @param {'md'|'sm'} [props.size='md']
  * @param {string} [props.class]
- * Focusing the field (mouse or keyboard) selects all of it, so typing replaces the number; after a commit with
- * Enter the new number is selected again. Escape restores the shown value and selects it.
- * Also understood, as in TextInput: onInput, onEnter, onKeyDown, onFocus, onBlur, name, autoFocus, inputRef;
- * `inputmode` can be passed to change the phone keyboard (default "decimal", which has no minus key on phones).
  */
 export function NumberInput(props) {
-  const { attributes, handlers } = useTextField(props, NUMBER_LINE);
+  const { attributes } = useTextField(props, NUMBER_LINE);
   const align = oneOf(props.align, ['left', 'center', 'right'], 'right');
   return html`
     <input
@@ -480,8 +515,6 @@ export function NumberInput(props) {
       ...${attributes}
       type="text"
       class=${cx('ui-input', 'ui-num', `ui-input--${align}`, props.size === 'sm' && 'ui-input--sm', props.class)}
-      onMouseDown=${handlers.onMouseDown}
-      onMouseUp=${handlers.onMouseUp}
     />`;
 }
 
@@ -506,7 +539,8 @@ export function NumberInput(props) {
  * @param {string} [props.class]
  */
 export function Select({
-  value, options = [], onChange, disabled = false, invalid = false, ariaLabel, name, size = 'md', class: extra, ...rest
+  value, options = [], onChange, disabled = false, invalid = false, ariaLabel, name, size = 'md', class: extra,
+  ...rest
 }) {
   const field = useContext(FieldContext);
   const el = useRef(null);
@@ -550,7 +584,9 @@ export function Select({
  * @param {string} [props.name]
  * @param {string} [props.class]
  */
-export function Checkbox({ checked = false, onChange, label, disabled = false, ariaLabel, name, class: extra, ...rest }) {
+export function Checkbox({
+  checked = false, onChange, label, disabled = false, ariaLabel, name, class: extra, ...rest
+}) {
   const [, redraw] = useReducer(bump, 0);
   const handleChange = (event) => {
     const next = event.currentTarget.checked;
@@ -632,7 +668,14 @@ export function Tabs({ items = [], value, onChange, ariaLabel, idBase, class: ex
     else if (inner.right > outer.right) strip.scrollLeft += inner.right - outer.right + 8;
   }, [value]);
   return html`
-    <div ...${rest} ref=${list} class=${cx('ui-tabs', extra)} role="tablist" aria-label=${ariaLabel} onKeyDown=${onKeyDown}>
+    <div
+      ...${rest}
+      ref=${list}
+      class=${cx('ui-tabs', extra)}
+      role="tablist"
+      aria-label=${ariaLabel}
+      onKeyDown=${onKeyDown}
+    >
       ${items.map((item) => html`
         <button
           key=${item.id}
@@ -658,7 +701,7 @@ export function Tabs({ items = [], value, onChange, ariaLabel, idBase, class: ex
 const openDialogs = []; // the kit dialogs on screen, oldest first; the last one is on top
 const toastHosts = new Set(); // the elements <Toasts> draws into
 
-/** Toasts live inside the top dialog while one is open — everything outside a modal dialog is covered and dead. */
+/** Toasts live inside the top dialog while one is open: everything outside a modal dialog is covered and dead. */
 function placeToastHosts() {
   const parent = openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : document.body;
   for (const host of toastHosts) {
@@ -681,8 +724,8 @@ function firstFocusable(root) {
 
 function focusInside(dialog) {
   const part = (name) => dialog.querySelector(`:scope > .ui-dialog__panel > .ui-dialog__${name}`);
-  const marked = dialog.querySelector(':scope > .ui-dialog__panel [autofocus]:not([disabled])');
-  const target = marked || firstFocusable(part('body')) || firstFocusable(part('foot')) || firstFocusable(part('head'));
+  const target = dialog.querySelector(':scope > .ui-dialog__panel [autofocus]:not([disabled])')
+    || firstFocusable(part('body')) || firstFocusable(part('foot')) || firstFocusable(part('head'));
   if (target) target.focus();
 }
 
@@ -694,17 +737,18 @@ function focusInside(dialog) {
  * Focus: on opening, the focus goes to the control marked `autoFocus` (kit inputs and Button have that prop),
  * else to the first control in the body, else to the first button of the footer. When the dialog goes away the
  * focus returns to whatever had it before (the button that opened the dialog).
+ * Toasts shown while a dialog is open are drawn on top of it and stay usable.
  *
  * @param {object} props
  * @param {*} props.title  heading; it also names the dialog for screen readers
- * @param {() => void} [props.onClose]  the user wants out: Escape, a click on the backdrop or the ✕ button.
- *   The dialog does not close by itself — stop rendering it. Without `onClose` there is no ✕, and Escape and
- *   the backdrop do nothing: the dialog must be answered with one of its own buttons (e.g. a save conflict).
+ * @param {() => void} [props.onClose]  the user wants out: Escape, a click on the backdrop or the close button
+ *   (×) in the corner. The dialog does not close by itself — stop rendering it. Without `onClose` there is no
+ *   close button, and Escape and the backdrop do nothing: the dialog must be answered with one of its own
+ *   buttons (e.g. a save conflict).
  * @param {*} [props.footer]  the buttons, drawn right-aligned in a bottom bar: cancel first, the main action last
  * @param {boolean} [props.wide]  up to 960 px wide instead of 560 px (tables, the item picker)
  * @param {string} [props.class]
  * @param {*} props.children  the body; it scrolls when it is taller than the window
- * Toasts shown while a dialog is open are drawn on top of it and stay usable.
  */
 export function Dialog({ title, onClose, footer, wide = false, class: extra, children, ...rest }) {
   const el = useRef(null);
@@ -720,19 +764,23 @@ export function Dialog({ title, onClose, footer, wide = false, class: extra, chi
     const dialog = el.current;
     const opener = document.activeElement;
     let mounted = true;
+    let forced = false;
     const show = () => {
       if (!dialog.open) dialog.showModal();
       focusInside(dialog);
     };
     const onCancel = (event) => {
       event.preventDefault();
+      forced = !event.cancelable;
       requestClose();
     };
-    // The browser can close a dialog on its own (a second Escape in a row is not cancellable). Tell the caller;
-    // if it keeps rendering the dialog, put it back on screen.
+    // The browser can close a dialog on its own: after a few Escapes in a row its cancel event can no longer be
+    // prevented. The caller has been told by then (or is told here); if it keeps rendering the dialog, the
+    // dialog is put back on screen.
     const onNativeClose = () => {
       if (!mounted) return;
-      requestClose();
+      if (!forced) requestClose();
+      forced = false;
       setTimeout(() => {
         if (mounted && !dialog.open) show();
       }, 0);
@@ -750,7 +798,8 @@ export function Dialog({ title, onClose, footer, wide = false, class: extra, chi
       if (at >= 0) openDialogs.splice(at, 1);
       placeToastHosts();
       if (dialog.open) dialog.close();
-      if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+      const back = opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function';
+      if (back) opener.focus();
     };
   }, []);
 
@@ -798,11 +847,13 @@ export function Dialog({ title, onClose, footer, wide = false, class: extra, chi
  * @param {'neutral'|'brand'|'ok'|'warn'|'danger'} [props.kind='neutral']  neutral = white with a hairline
  *   (작성중); warn = amber (검토요청, 추정, 여유 없음); ok = green (확정, 확인, 적정); brand = blue (가져옴);
  *   danger = red (원가 이하, 읽지 못함). 'error', 'pass' and 'info' are read as danger, ok and brand.
+ * @param {boolean} [props.dashed]  dashed frame: the sign of something assumed, not known (근거 "가정")
  * @param {string} [props.class]
  * @param {*} props.children  the text; the kind is never the only carrier of the meaning
  */
-export function Tag({ kind = 'neutral', class: extra, children, ...rest }) {
-  return html`<span ...${rest} class=${cx('ui-tag', `ui-tag--${tone(kind)}`, extra)}>${children}</span>`;
+export function Tag({ kind = 'neutral', dashed = false, class: extra, children, ...rest }) {
+  const names = cx('ui-tag', `ui-tag--${tone(kind)}`, dashed && 'ui-tag--dashed', extra);
+  return html`<span ...${rest} class=${names}>${children}</span>`;
 }
 
 /**
@@ -829,7 +880,7 @@ const MARKS = {
 };
 
 /**
- * The 16 px square sign in front of a check line, a table row or a toast: ✕ error, ! warning, ✓ passed, i note.
+ * The 16 px square sign in front of a check line, a table row or a toast: × error, ! warning, ✓ passed, i note.
  * Main element: `<span role="img">`.
  *
  * @param {object} props
@@ -841,7 +892,10 @@ const MARKS = {
 export function Mark({ kind = 'info', label, class: extra, ...rest }) {
   const name = level(kind, 'info');
   const [glyph, text] = MARKS[name];
-  return html`<span ...${rest} class=${cx('ui-mark', `ui-mark--${name}`, extra)} role="img" aria-label=${label || text}>${glyph}</span>`;
+  return html`
+    <span ...${rest} class=${cx('ui-mark', `ui-mark--${name}`, extra)} role="img" aria-label=${label || text}>
+      ${glyph}
+    </span>`;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -861,7 +915,11 @@ export function Mark({ kind = 'info', label, class: extra, ...rest }) {
 export function Banner({ kind = 'info', action, class: extra, children, ...rest }) {
   const name = oneOf(kind, ['info', 'warn', 'danger'], 'info');
   return html`
-    <div ...${rest} class=${cx('ui-banner', `ui-banner--${name}`, extra)} role=${name === 'danger' ? 'alert' : 'status'}>
+    <div
+      ...${rest}
+      class=${cx('ui-banner', `ui-banner--${name}`, extra)}
+      role=${name === 'danger' ? 'alert' : 'status'}
+    >
       <div class="ui-banner__text">${children}</div>
       ${action && html`<div class="ui-banner__action">${action}</div>`}
     </div>`;
@@ -870,14 +928,18 @@ export function Banner({ kind = 'info', action, class: extra, children, ...rest 
 // ---------------------------------------------------------------------------------------------------------
 // Toasts
 
+const TOAST_KINDS = ['ok', 'warn', 'error'];
 const TOAST_MS = { ok: 4000, warn: 7000, error: 0 };
+const TOAST_WORDS = { ok: '완료', warn: '주의', error: '오류' };
 
 function Toast({ item, onDismiss }) {
-  const [held, setHeld] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const latest = useRef(onDismiss);
   latest.current = onDismiss;
-  const kind = level(item.kind, 'ok');
-  const ms = typeof item.duration === 'number' ? item.duration : TOAST_MS[kind] || 0;
+  const kind = oneOf(level(item.kind, 'ok'), TOAST_KINDS, 'ok');
+  const ms = typeof item.duration === 'number' ? item.duration : TOAST_MS[kind];
+  const held = hovered || focused;
   const dismiss = () => {
     if (latest.current) latest.current(item.id);
   };
@@ -894,12 +956,15 @@ function Toast({ item, onDismiss }) {
     <div
       class=${`ui-toast ui-toast--${kind}`}
       role=${kind === 'error' ? 'alert' : 'status'}
-      onMouseEnter=${() => setHeld(true)}
-      onMouseLeave=${() => setHeld(false)}
+      onMouseEnter=${() => setHovered(true)}
+      onMouseLeave=${() => setHovered(false)}
+      onFocusIn=${() => setFocused(true)}
+      onFocusOut=${() => setFocused(false)}
     >
-      <${Mark} kind=${kind} />
+      <${Mark} kind=${kind} label=${TOAST_WORDS[kind]} />
       <span class="ui-toast__text">${item.text}</span>
-      ${item.action && html`<button type="button" class="ui-toast__action" onClick=${act}>${item.action.label}</button>`}
+      ${item.action && html`
+        <button type="button" class="ui-toast__action" onClick=${act}>${item.action.label}</button>`}
       <button type="button" class="ui-toast__close" aria-label="닫기" onClick=${dismiss}>
         <span class="ui-x" aria-hidden="true"></span>
       </button>
@@ -916,10 +981,10 @@ function Toast({ item, onDismiss }) {
  *   action?: {label: string, onClick: () => void}}>} props.items  oldest first; each is drawn with
  *   role="status", errors with role="alert". `duration` (ms) overrides how long the toast stays: by default an
  *   'ok' toast dismisses itself after 4 s, a 'warn' toast after 7 s, and an 'error' toast stays until the user
- *   closes it (0 = stay). The clock stops while the mouse is over the toast. `action` adds one text button
- *   (e.g. 되돌리기); using it also dismisses the toast.
+ *   closes it (0 = stay). The clock stops while the mouse is over the toast or the keyboard focus is in it.
+ *   `action` adds one text button (e.g. 되돌리기); using it also dismisses the toast.
  * @param {(id: string|number) => void} props.onDismiss  remove the item with this id from `items` (called by
- *   the ✕ button, by the timer and after the action)
+ *   the close button, by the timer and after the action)
  */
 export function Toasts({ items = [], onDismiss }) {
   const host = useRef(null);
@@ -965,6 +1030,8 @@ export function Empty({ title, class: extra, children, ...rest }) {
 /**
  * An amount of money as text in tabular figures: `<span class="ui-num">17,770,000</span>`. Main element: `<span>`.
  * It draws the number only — write "원" or "천원" next to it yourself.
+ * Negative amounts are written with a real minus sign ('−547,000', U+2212), the way the screens are specified
+ * ("조정 −547,000원") — not with the hyphen that formatInt() returns.
  *
  * @param {object} props
  * @param {number|null} props.won  integer won
@@ -973,8 +1040,6 @@ export function Empty({ title, class: extra, children, ...rest }) {
  * @param {boolean} [props.signed]  put '+' in front of amounts above zero (differences between two revisions)
  * @param {string} [props.empty='—']  shown when `won` is null, undefined or not a number
  * @param {string} [props.class]
- * Negative amounts are written with a real minus sign ('−547,000', U+2212), as on the approved screens — not
- * with the hyphen that formatInt() returns.
  */
 export function Money({ won, unit = 1, signed = false, empty = '—', class: extra, ...rest }) {
   let text = empty;

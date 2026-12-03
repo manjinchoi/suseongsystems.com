@@ -14,6 +14,7 @@ const NS_PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships
 const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const NS_XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
 const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const NS_CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 const DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
 
 const FMT_ACCT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-';
@@ -55,6 +56,7 @@ const CONTENT_TYPE = {
   calcChain: 'application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml',
   theme: 'application/vnd.openxmlformats-officedocument.theme+xml',
   drawing: 'application/vnd.openxmlformats-officedocument.drawing+xml',
+  chart: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml',
   app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
 };
 
@@ -380,7 +382,7 @@ function richLike() {
     '[Content_Types].xml': contentTypes({
       'xl/workbook.xml': 'workbook', 'xl/chartsheets/sheet1.xml': 'chartsheet', 'xl/worksheets/sheet1.xml': 'sheet',
       'xl/worksheets/sheet2.xml': 'sheet', 'xl/sharedStrings.xml': 'strings', 'xl/drawings/drawing1.xml': 'drawing',
-      'docProps/app.xml': 'app',
+      'xl/drawings/drawing2.xml': 'drawing', 'xl/charts/chart1.xml': 'chart', 'docProps/app.xml': 'app',
     }),
     '_rels/.rels': rels(
       rel('rId1', 'officeDocument', 'xl/workbook.xml'), rel('rId2', 'extended-properties', 'docProps/app.xml'),
@@ -394,8 +396,29 @@ function richLike() {
       rel('rId1', 'chartsheet', 'chartsheets/sheet1.xml'), rel('rId2', 'worksheet', 'worksheets/sheet1.xml'),
       rel('rId3', 'worksheet', 'worksheets/sheet2.xml'), rel('rId4', 'sharedStrings', 'sharedStrings.xml'),
     ),
-    'xl/chartsheets/sheet1.xml': `${DECL}<chartsheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
-      + '<sheetViews><sheetView workbookViewId="0"/></sheetViews></chartsheet>',
+    // the chart sheet, complete with its own drawing and chart (none of which is a picture of a worksheet)
+    'xl/chartsheets/sheet1.xml': `${DECL}<chartsheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheetPr/>`
+      + '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+      + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><drawing r:id="rId1"/></chartsheet>',
+    'xl/chartsheets/_rels/sheet1.xml.rels': rels(rel('rId1', 'drawing', '../drawings/drawing2.xml')),
+    'xl/drawings/drawing2.xml': `${DECL}<xdr:wsDr xmlns:xdr="${NS_XDR}" xmlns:a="${NS_A}"><xdr:absoluteAnchor><xdr:pos x="0" y="0"/>`
+      + '<xdr:ext cx="9308969" cy="6078325"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/>'
+      + '<xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr>'
+      + '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic>'
+      + `<a:graphicData uri="${NS_CHART}"><c:chart xmlns:c="${NS_CHART}" xmlns:r="${NS_REL}" r:id="rId1"/></a:graphicData>`
+      + '</a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>',
+    'xl/drawings/_rels/drawing2.xml.rels': rels(rel('rId1', 'chart', '../charts/chart1.xml')),
+    'xl/charts/chart1.xml': `${DECL}<c:chartSpace xmlns:c="${NS_CHART}" xmlns:a="${NS_A}" xmlns:r="${NS_REL}"><c:chart><c:plotArea>`
+      + '<c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+      + "<c:val><c:numRef><c:f>'견적갑'!$F$4:$F$5</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"2\"/>"
+      + '<c:pt idx="0"><c:v>3000</c:v></c:pt><c:pt idx="1"><c:v>1800</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>'
+      + '<c:axId val="50010001"/><c:axId val="50010002"/></c:barChart><c:catAx><c:axId val="50010001"/><c:scaling>'
+      + '<c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="50010002"/>'
+      + '<c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx>'
+      + '<c:axId val="50010002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:majorGridlines/>'
+      + '<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="50010001"/>'
+      + '<c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx></c:plotArea><c:plotVisOnly val="1"/></c:chart>'
+      + '</c:chartSpace>',
     'xl/sharedStrings.xml': `${DECL}<sst xmlns="${NS_MAIN}" count="4" uniqueCount="4">${strings.join('')}</sst>`,
     'xl/worksheets/sheet1.xml': sheetXml(
       '<row r="1" customFormat="false" ht="12.8" hidden="false" customHeight="false" outlineLevel="0" collapsed="false">'
@@ -451,7 +474,7 @@ test('parseXml builds a tree of local names, attributes and direct text', () => 
 test('parseXml decodes entities, keeps CDATA and skips comments and processing instructions', () => {
   const root = parseXml('<a t="&lt;&amp;&gt;&quot;&apos;&#65;&#x1F600;">&lt;b&gt; &amp;amp; &#44032;&#xAC01;'
     + '<![CDATA[<raw & text>]]><!-- no <b/> here --><?pi neither?></a>');
-  assert.equal(root.attrs.t, '<&>"\'A😀');
+  assert.equal(root.attrs.t, '<&>"\'A\u{1F600}');
   assert.equal(root.text, '<b> &amp; 가각<raw & text>');
   assert.deepEqual(root.children, []);
   // things that are not entities stay as they were written; impossible code points become U+FFFD
@@ -655,6 +678,19 @@ test('a picture comes back with its bytes and the cell it is anchored at', () =>
   assert.deepEqual(wb.images, [{ sheet: '견적갑', name: 'image1.png', mime: 'image/png', bytes: PNG, r: 5, c: 8 }]);
 });
 
+test('a picture owns its bytes, whatever size the zip directory claimed for it', () => {
+  const files = richLike();
+  const picture = new Uint8Array(600).fill(7);
+  picture.set(PNG);
+  files['xl/media/image1.png'] = picture;   // packed this time
+  const [honest] = readXlsx(zip(files)).images;
+  assert.deepEqual(honest.bytes, picture);
+  const [padded] = readXlsx(declareSize(zip(files), 'xl/media/image1.png', 5000)).images;
+  assert.deepEqual(padded.bytes, picture);
+  assert.equal(padded.bytes.buffer.byteLength, picture.length);
+  assert.equal(padded.bytes.byteOffset, 0);
+});
+
 test('pictures: one per anchor and blip; no cell or no bytes means no picture', () => {
   const from = (col, row) => `<xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row>`
     + '<xdr:rowOff>0</xdr:rowOff></xdr:from>';
@@ -672,15 +708,20 @@ test('pictures: one per anchor and blip; no cell or no bytes means no picture', 
     + `<xdr:absoluteAnchor><xdr:pos x="0" y="0"/>${ext}${pic('r:embed="rId1"')}<xdr:clientData/></xdr:absoluteAnchor>`
     + `<xdr:oneCellAnchor>${from(5, 6)}${ext}${pic('r:link="rId3"')}<xdr:clientData/></xdr:oneCellAnchor>`
     + `<xdr:oneCellAnchor>${from(7, 8)}${ext}${pic('r:embed="rId9"')}<xdr:clientData/></xdr:oneCellAnchor>`
+    // a file name written the way a link writes it (%-escapes); the picture is named as a person would read it
+    + `<xdr:oneCellAnchor>${from(9, 10)}${ext}${pic('r:embed="rId4"')}<xdr:clientData/></xdr:oneCellAnchor>`
     + '</xdr:wsDr>';
   files['xl/drawings/_rels/drawing1.xml.rels'] = rels(
     rel('rId1', 'image', '../media/image1.png'), rel('rId2', 'image', '/xl/media/photo.JPEG'),
     rel('rId3', 'image', 'file:///C:/logo.png', ' TargetMode="External"'),
+    rel('rId4', 'image', '../media/%EB%8F%84%EC%9E%A5%201.gif'),
   );
   files['xl/media/photo.JPEG'] = JPEG;
+  files['xl/media/도장 1.gif'] = PNG;
   assert.deepEqual(readXlsx(zip(files)).images, [
     { sheet: '견적갑', name: 'photo.JPEG', mime: 'image/jpeg', bytes: JPEG, r: 2, c: 1 },
     { sheet: '견적갑', name: 'image1.png', mime: 'image/png', bytes: PNG, r: 4, c: 3 },
+    { sheet: '견적갑', name: '도장 1.gif', mime: 'image/gif', bytes: PNG, r: 10, c: 9 },
   ]);
 });
 
@@ -773,31 +814,46 @@ test('string, boolean and shared-string cells with odd content give no value ins
   assert.deepEqual(values, ['영', '', '', null, null, null, null, true, null, '3', '', '값', null, 5]);
 });
 
-test('ISO date cells become serial numbers; the 1904 date system is reported', () => {
+test('ISO date cells become serial numbers', () => {
   const rows = '<row><c t="d"><v>2026-12-03</v></c><c t="d"><v>2026-12-03T12:00:00Z</v></c><c t="d"><v>2026-12-03T06:00:00.000</v></c>'
     + '<c t="d"><v>soon</v></c><c t="d"><v>2026-02-30</v></c><c t="d"><v>2026-12-03T25:00:00</v></c>'
     + '<c t="d"><v>2026-12-03T10:61:00</v></c><c t="d"><v>2026-12-03T10:00:60</v></c></row>';
-  const plain = readXlsx(zip(tinyPackage(sheetXml(rows))));
-  assert.equal(plain.date1904, false);
-  const cells = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => rawCell(plain.sheets[0], 0, c));
+  const [sheet] = readXlsx(zip(tinyPackage(sheetXml(rows)))).sheets;
+  const cells = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => rawCell(sheet, 0, c));
   assert.deepEqual(cells.map((cell) => cell.v), [46359, 46359.5, 46359.25, null, null, null, null, null]);
   assert.ok(cells.every((cell) => cell.isDate));
-  assert.equal(rawCell(plain.sheets[0], 0, 0).fmtCode, 'General');
+  assert.equal(cells[0].fmtCode, 'General');
+});
 
-  const mac = readXlsx(zip(tinyPackage(sheetXml(rows), { workbookInner: '<workbookPr date1904="1"/>' })));
+test('dates of a workbook that counts from 1904 come back as everyone else counts them', () => {
+  // 2026-12-03 is day 46359 counted from 1900 and day 44897 counted from 1904 (old Mac workbooks)
+  const rows = '<row><c s="1"><v>44897</v></c><c s="2"><v>44897.5</v></c><c s="3"><v>0.5</v></c><c s="4"><v>1.5</v></c>'
+    + '<c><v>44897</v></c><c s="1" t="d"><v>2026-12-03</v></c><c s="1" t="str"><v>44897</v></c>'
+    + '<c s="1"><f>A1+30</f><v>44927</v></c></row>';
+  const styles = stylesXml([14, 22, 20, 46]);   // a date, a date with time, a time of day, a duration
+  const values = (wb) => [0, 1, 2, 3, 4, 5, 6, 7].map((c) => rawCell(wb.sheets[0], 0, c).v);
+
+  const mac = readXlsx(zip(tinyPackage(sheetXml(rows), { styles, workbookInner: '<workbookPr date1904="1"/>' })));
   assert.equal(mac.date1904, true);
-  assert.equal(rawCell(mac.sheets[0], 0, 0).v, 46359 - 1462);   // same day, counted the way the rest of that file counts
+  assert.deepEqual(values(mac), [46359, 46359.5, 0.5, 1.5, 44897, 46359, '44897', 46389]);
+
+  for (const workbookInner of ['', '<workbookPr date1904="0"/>', '<workbookPr date1904="false"/>']) {
+    const usual = readXlsx(zip(tinyPackage(sheetXml(rows), { styles, workbookInner })));
+    assert.equal(usual.date1904, false);
+    assert.deepEqual(values(usual), [44897, 44897.5, 0.5, 1.5, 44897, 46359, '44897', 44927]);
+  }
+  assert.equal(readXlsx(zip(tinyPackage(sheetXml(rows), { styles, workbookInner: '<workbookPr date1904="true"/>' }))).date1904, true);
 });
 
 test('parts written as UTF-16 are read', () => {
   const sheet = '<?xml version="1.0" encoding="UTF-16"?>'
     + `<worksheet xmlns="${NS_MAIN}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c>`
-    + '<c r="B1" t="inlineStr"><is><t>가상전자(주) 😀</t></is></c></row></sheetData></worksheet>';
+    + '<c r="B1" t="inlineStr"><is><t>가상전자(주) \u{1F600}</t></is></c></row></sheetData></worksheet>';
   const strings = `<?xml version="1.0" encoding="UTF-16"?><sst xmlns="${NS_MAIN}"><si><t>샘플모터스(주)</t></si></sst>`;
   const files = tinyPackage(utf16(sheet, true), { strings: utf16(strings, false) });
   const [read] = readXlsx(zip(files)).sheets;
   assert.equal(at(read, 'A1').v, '샘플모터스(주)');
-  assert.equal(at(read, 'B1').v, '가상전자(주) 😀');
+  assert.equal(at(read, 'B1').v, '가상전자(주) \u{1F600}');
 });
 
 test('part names match the way Office matches them: any case, either slash, percent escapes', () => {
@@ -851,28 +907,52 @@ test('cells outside the sheet grid mean a broken file', () => {
 // Files that are not what they claim
 // ---------------------------------------------------------------------------------------------------------------
 
-test('files that are not xlsx packages are refused with a code and a Korean message', () => {
+test('rejects non-zip: text, a picture, nothing at all, values that are not bytes', () => {
   assert.equal(codeOf(() => readXlsx(strToU8('hello'))), 'not-zip');
+  assert.equal(codeOf(() => readXlsx(PNG)), 'not-zip');
   assert.equal(codeOf(() => readXlsx(new Uint8Array(0))), 'not-zip');
   assert.equal(codeOf(() => readXlsx(strToU8('P'))), 'not-zip');
   assert.equal(codeOf(() => readXlsx('PK\u0003\u0004')), 'not-zip');   // text, not bytes
   assert.equal(codeOf(() => readXlsx(null)), 'not-zip');
   assert.equal(codeOf(() => readXlsx()), 'not-zip');
+});
 
+test('rejects encrypted: a password-protected workbook, an .xls renamed .xlsx', () => {
+  // both are OLE2 compound files and start with the same eight bytes
   const ole = new Uint8Array(512);
-  ole.set([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);   // .xls, or a password-protected .xlsx
+  ole.set([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
   assert.equal(codeOf(() => readXlsx(ole)), 'encrypted');
+  assert.equal(codeOf(() => readXlsx(ole.subarray(0, 4))), 'encrypted');
+});
 
+test('rejects oversized: a file above maxBytes is not even looked into', () => {
   assert.equal(codeOf(() => readXlsx(new Uint8Array(21_000_000))), 'too-large');
+  const workbookSized = new Uint8Array(30_000_000);
+  workbookSized.set([0x50, 0x4B, 0x03, 0x04]);
+  assert.equal(codeOf(() => readXlsx(workbookSized)), 'too-large');
   const good = zip(excelLike());
   assert.equal(codeOf(() => readXlsx(good, { maxBytes: good.length - 1 })), 'too-large');
   assert.equal(readXlsx(good, { maxBytes: good.length }).sheets.length, 2);
+});
 
+test('rejects packages without a workbook: an empty zip, other office files, the binary .xlsb format', () => {
   assert.equal(codeOf(() => readXlsx(zipSync({}))), 'no-workbook');
   assert.equal(codeOf(() => readXlsx(zip({ 'word/document.xml': '<w:document xmlns:w="urn:w"/>' }))), 'no-workbook');
   const notBook = tinyPackage(sheetXml(''));
   notBook['xl/workbook.xml'] = '<document/>';
   assert.equal(codeOf(() => readXlsx(zip(notBook))), 'no-workbook');
+  // another kind of office file: its first element settles it, whatever comes after
+  const letter = zip({
+    '_rels/.rels': rels(rel('rId1', 'officeDocument', 'word/document.xml')),
+    'word/document.xml': '<w:document xmlns:w="urn:w"><w:body><w:p>',
+  });
+  assert.equal(codeOf(() => readXlsx(letter)), 'no-workbook');
+  // the binary workbook format (.xlsb) is a package too, but its workbook is not XML
+  const binary = zip({
+    '_rels/.rels': rels(rel('rId1', 'officeDocument', 'xl/workbook.bin')),
+    'xl/workbook.bin': Uint8Array.of(0x83, 0x01, 0x00, 0x80, 0x01, 0x14, 0x00, 0x3C, 0x77),
+  });
+  assert.equal(codeOf(() => readXlsx(binary)), 'no-workbook');
 });
 
 test('bytes may come as a Buffer or an ArrayBuffer', () => {
@@ -899,6 +979,12 @@ test('parts the reader does not need are never unpacked', () => {
   const good = zip(excelLike());
   for (const name of ['xl/theme/theme1.xml', 'xl/calcChain.xml', '[Content_Types].xml']) {
     assert.equal(readXlsx(breakEntry(good, name)).sheets.length, 2, name);
+  }
+  // a chart sheet, its drawing and its chart are not read either
+  const charted = zip(richLike());
+  for (const name of ['xl/chartsheets/sheet1.xml', 'xl/drawings/drawing2.xml', 'xl/charts/chart1.xml']) {
+    const wb = readXlsx(breakEntry(charted, name));
+    assert.deepEqual([wb.sheets.length, wb.images.length], [2, 1], name);
   }
 });
 

@@ -59,11 +59,18 @@ function sequence(seed) {
 const isResult = (v) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean'
   || (v !== null && typeof v === 'object' && typeof v.error === 'string' && v.error !== '');
 
+// What the evaluator says when Excel has no error value for the problem.
+const UNREADABLE = '수식을 읽지 못했습니다';
+const CIRCULAR = '순환 참조입니다';
+const TOO_LARGE = '참조 범위가 너무 큽니다';
+const NO_FUNCTION = '지원하지 않는 함수입니다';
+const NO_NAME = '지원하지 않는 이름입니다';
+
 // ---------------------------------------------------------------------------------------------------------------
-// The assertions of the plan (Task 6, Step 1), unchanged.
+// The basic examples every other module relies on.
 // ---------------------------------------------------------------------------------------------------------------
 
-test('plan examples', () => {
+test('basic examples', () => {
   assert.equal(evalFormula('E4*D4', { sheet: 'a', get: get({ 'a!E4': 400.5, 'a!D4': 2.5 }) }), 1001.25);
   assert.equal(evalFormula('ROUND(E4*D4,0)', { sheet: 'a', get: get({ 'a!E4': 400.5, 'a!D4': 2.5 }) }), 1001);
   assert.equal(evalFormula('ROUND(2.5*3,0)', { sheet: 'a', get: get({}) }), 8);
@@ -71,7 +78,10 @@ test('plan examples', () => {
   assert.equal(evalFormula('ROUNDDOWN(19547000,-6)', { sheet: 'a', get: get({}) }), 19000000);
   assert.equal(evalFormula('ROUNDUP(19000001,-6)', { sheet: 'a', get: get({}) }), 20000000);
   assert.equal(evalFormula("'내역서'!F7*1000", { sheet: '견적갑', get: get({ '내역서!F7': 4800 }) }), 4800000);
-  assert.equal(evalFormula('SUM(H16:H18)*F27/100', { sheet: 'a', get: get({ 'a!H16': 100, 'a!H17': 200, 'a!F27': 3 }) }), 9);
+  assert.equal(
+    evalFormula('SUM(H16:H18)*F27/100', { sheet: 'a', get: get({ 'a!H16': 100, 'a!H17': 200, 'a!F27': 3 }) }),
+    9,
+  );
   assert.equal(
     evalFormula('"合計金額 : "&TEXT(H32,"#,##0")&"원정(VAT별도)"', { sheet: 'a', get: get({ 'a!H32': 20000000 }) }),
     '合計金額 : 20,000,000원정(VAT별도)',
@@ -265,7 +275,9 @@ test('SUM skips text, logical values and empty cells in a range, but not errors'
 
 test('a range is only allowed as a function argument', () => {
   const cells = { 'a!A1': 1, 'a!A2': 2 };
-  for (const text of ['A1:A2', '1+A1:A2', 'A1:A2*2', '-A1:A2', '"x"&A1:A2', 'ROUND(A1:A2,0)', 'IF(A1:A2,1,2)', 'TEXT(A1:A2,"0")', 'A1:A2=1']) {
+  for (const text of [
+    'A1:A2', '1+A1:A2', 'A1:A2*2', '-A1:A2', '"x"&A1:A2', 'ROUND(A1:A2,0)', 'IF(A1:A2,1,2)', 'TEXT(A1:A2,"0")', 'A1:A2=1',
+  ]) {
     assert.deepEqual(calc(text, cells), { error: '#VALUE!' }, text);
   }
 });
@@ -273,9 +285,12 @@ test('a range is only allowed as a function argument', () => {
 test('a range that is larger than any sheet in use is refused instead of walked cell by cell', () => {
   let calls = 0;
   const out = evalFormula('SUM(A1:XFD1048576)', { sheet: 'a', get: () => { calls += 1; return 1; } });
-  assert.deepEqual(out, { error: 'range too large' });
+  assert.deepEqual(out, { error: TOO_LARGE });
   assert.equal(calls, 0);
+  assert.deepEqual(evalFormula('1+SUM(B2:B1048576)', { sheet: 'a', get: () => 1 }), { error: TOO_LARGE });
+  assert.equal(evalFormula('IF(1=1,5,SUM(A1:XFD1048576))', { sheet: 'a', get: () => 1 }), 5);
   assert.equal(evalFormula('SUM(A1:J5000)', { sheet: 'a', get: () => 1 }), 50000);
+  assert.equal(evalFormula('SUM(A1:A1000000)', { sheet: 'a', get: () => 1 }), 1000000);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -298,10 +313,13 @@ test('nested functions', () => {
 test('ROUND rounds half away from zero at positive, zero and negative digits', () => {
   for (const [text, want] of [
     ['ROUND(2.5,0)', 3], ['ROUND(3.5,0)', 4], ['ROUND(-2.5,0)', -3], ['ROUND(-3.5,0)', -4],
-    ['ROUND(2.4,0)', 2], ['ROUND(-2.4,0)', -2], ['ROUND(2.6,0)', 3], ['ROUND(0.5,0)', 1], ['ROUND(0.49,0)', 0], ['ROUND(0.04,0)', 0],
+    ['ROUND(2.4,0)', 2], ['ROUND(-2.4,0)', -2], ['ROUND(2.6,0)', 3], ['ROUND(0.5,0)', 1],
+    ['ROUND(0.49,0)', 0], ['ROUND(0.04,0)', 0],
     ['ROUND(1234.5678,2)', 1234.57], ['ROUND(1234.5678,1)', 1234.6], ['ROUND(-1234.5678,3)', -1234.568],
-    ['ROUND(0.125,2)', 0.13], ['ROUND(-0.125,2)', -0.13], ['ROUND(533.1,3)', 533.1], ['ROUND(0.0004,3)', 0], ['ROUND(0.0005,3)', 0.001],
-    ['ROUND(19547000,-6)', 20000000], ['ROUND(19499999,-6)', 19000000], ['ROUND(19500000,-6)', 20000000], ['ROUND(-19547000,-6)', -20000000],
+    ['ROUND(0.125,2)', 0.13], ['ROUND(-0.125,2)', -0.13], ['ROUND(533.1,3)', 533.1],
+    ['ROUND(0.0004,3)', 0], ['ROUND(0.0005,3)', 0.001],
+    ['ROUND(19547000,-6)', 20000000], ['ROUND(19499999,-6)', 19000000], ['ROUND(19500000,-6)', 20000000],
+    ['ROUND(-19547000,-6)', -20000000],
     ['ROUND(19547000,-4)', 19550000], ['ROUND(19547000,-3)', 19547000], ['ROUND(15,-1)', 20], ['ROUND(14,-1)', 10],
     ['ROUND(499,-3)', 0], ['ROUND(500,-3)', 1000], ['ROUND(999999999999999,-3)', 1000000000000000],
     ['ROUND(123,4)', 123], ['ROUND(0,3)', 0], ['ROUND(0,-3)', 0],
@@ -314,7 +332,7 @@ test('ROUND rounds half away from zero at positive, zero and negative digits', (
 });
 
 test('ROUND does not flip when the binary product only misses the half by floating-point noise', () => {
-  // The two cases named in the plan.
+  // Exact in binary: nothing to repair.
   assert.equal(calc('ROUND(400.5*2.5,0)'), 1001);
   assert.equal(calc('ROUND(3001*0.5,0)'), 1501);
   // Decimal fractions that binary cannot hold: the products come out a hair below the half.
@@ -327,7 +345,8 @@ test('ROUND does not flip when the binary product only misses the half by floati
   assert.equal(calc('ROUND(-45*0.7,0)'), -32);
   assert.equal(calc('ROUND(E4*D4,0)', { 'a!E4': 45, 'a!D4': 0.7 }), 32);
   assert.equal(calc('ROUND(E4*D4,0)', { 'a!E4': 25, 'a!D4': 2.3 }), 58);
-  assert.equal(calc('ROUND(SUM(H16:H26)*F27/100,0)', { 'a!H16': 2684387500, 'a!F27': 0.7 }), 18790713);   // too large for a fixed tiny nudge
+  // An amount that is too large for a fixed tiny nudge before rounding.
+  assert.equal(calc('ROUND(SUM(H16:H26)*F27/100,0)', { 'a!H16': 2684387500, 'a!F27': 0.7 }), 18790713);
   assert.equal(calc('ROUND(1.005,2)'), 1.01);
   assert.equal(calc('ROUND(-1.005,2)'), -1.01);
   assert.equal(calc('ROUND(2.675,2)'), 2.68);
@@ -343,10 +362,13 @@ test('ROUNDDOWN and ROUNDUP', () => {
   for (const [text, want] of [
     ['ROUNDDOWN(19547000,-6)', 19000000], ['ROUNDDOWN(19999999,-6)', 19000000], ['ROUNDDOWN(20000000,-6)', 20000000],
     ['ROUNDDOWN(-19547000,-6)', -19000000], ['ROUNDDOWN(19547000,-4)', 19540000], ['ROUNDDOWN(999,-3)', 0],
-    ['ROUNDDOWN(2.999,0)', 2], ['ROUNDDOWN(-2.999,0)', -2], ['ROUNDDOWN(1234.5678,2)', 1234.56], ['ROUNDDOWN(0.9,0)', 0], ['ROUNDDOWN(7,2)', 7],
+    ['ROUNDDOWN(2.999,0)', 2], ['ROUNDDOWN(-2.999,0)', -2], ['ROUNDDOWN(1234.5678,2)', 1234.56],
+    ['ROUNDDOWN(0.9,0)', 0], ['ROUNDDOWN(7,2)', 7],
     ['ROUNDUP(19000001,-6)', 20000000], ['ROUNDUP(19000000,-6)', 19000000], ['ROUNDUP(19547000,-6)', 20000000],
-    ['ROUNDUP(-19000001,-6)', -20000000], ['ROUNDUP(19547000,-4)', 19550000], ['ROUNDUP(1,-3)', 1000], ['ROUNDUP(0,-3)', 0],
-    ['ROUNDUP(2.001,0)', 3], ['ROUNDUP(-2.001,0)', -3], ['ROUNDUP(1234.5611,2)', 1234.57], ['ROUNDUP(0.0001,0)', 1], ['ROUNDUP(3,0)', 3], ['ROUNDUP(7,2)', 7],
+    ['ROUNDUP(-19000001,-6)', -20000000], ['ROUNDUP(19547000,-4)', 19550000],
+    ['ROUNDUP(1,-3)', 1000], ['ROUNDUP(0,-3)', 0],
+    ['ROUNDUP(2.001,0)', 3], ['ROUNDUP(-2.001,0)', -3], ['ROUNDUP(1234.5611,2)', 1234.57],
+    ['ROUNDUP(0.0001,0)', 1], ['ROUNDUP(3,0)', 3], ['ROUNDUP(7,2)', 7],
     // floating-point noise around a whole number is not a reason to step …
     ['ROUNDUP(0.1*3*10,0)', 3],           // 3.0000000000000004 in binary
     ['ROUNDDOWN(1.15*100,0)', 115],       // 114.99999999999999 in binary
@@ -362,14 +384,16 @@ test('row amounts agree with the integer arithmetic of the app: ROUND(E*D,0)', (
   // detailUnit = how many won one price unit of the detail sheet is (1000 or 1); quantities are thousandths.
   for (const detailUnit of [1000, 1]) {
     const den = 1000 * detailUnit;
-    const cases = [[2500, 400500], [500, 3001000], [700, 45000], [2300, 25000], [1000, 6400000], [3000, 1150000], [125, 4000]];
+    const cases = [
+      [2500, 400500], [500, 3001000], [700, 45000], [2300, 25000], [1000, 6400000], [3000, 1150000], [125, 4000],
+    ];
     const next = sequence(20261203 + detailUnit);
     for (let i = 0; i < 1500; i++) cases.push([1 + next(999999), 1 + next(999999999)]);
     // exact halves: quantity x price = (n + 0.5) units
     let ties = 0;
     for (const qtyMilli of [500, 1500, 2500, 12500, 125, 375, 300, 700, 900, 1100, 2300, 4600, 1, 999]) {
       for (let p0 = 1; p0 <= den; p0++) {
-        if ((BigInt(qtyMilli) * BigInt(p0)) % BigInt(den) !== BigInt(den / 2)) continue;
+        if ((qtyMilli * p0) % den !== den / 2) continue;
         for (let i = 0; i < 40; i++) {
           cases.push([qtyMilli, p0 + den * next(Math.floor(900000000 / den))]);
           ties += 1;
@@ -394,7 +418,7 @@ test('mark-up amounts agree with the integer arithmetic of the app: ROUND(SUM(..
     for (let i = 0; i < 400; i++) sums.push(1 + next(1000000) * 100000 + next(100000));
     // exact halves: sum x rate / 100 = n + 0.5 won
     for (let s0 = 1; s0 <= 100000; s0++) {
-      if ((BigInt(s0) * BigInt(rateMilli)) % 100000n !== 50000n) continue;
+      if ((s0 * rateMilli) % 100000 !== 50000) continue;
       for (let i = 0; i < 200; i++) {
         sums.push(s0 + 100000 * next(1000000));
         ties += 1;
@@ -404,7 +428,8 @@ test('mark-up amounts agree with the integer arithmetic of the app: ROUND(SUM(..
     for (const sum of sums) {
       const part = Math.floor(sum / 3);
       const cells = { 'a!H16': part, 'a!H17': sum - part, 'a!F27': rate };
-      assert.equal(calc('ROUND(SUM(H16:H26)*F27/100,0)', cells), mulDivRound(sum, rateMilli, 100000), `${sum} at ${rate}%`);
+      const got = calc('ROUND(SUM(H16:H26)*F27/100,0)', cells);
+      assert.equal(got, mulDivRound(sum, rateMilli, 100000), `${sum} at ${rate}%`);
     }
   }
   assert.ok(ties >= 1000, `only ${ties} exact halves were generated`);
@@ -416,21 +441,24 @@ test('totals agree with the integer arithmetic of the app: ROUND / ROUNDDOWN / R
   for (let i = 0; i < 500; i++) sums.push(next(1000000) * 1000000 + next(1000000));
   for (const [digits, unit] of [[-3, 1000], [-4, 10000], [-5, 100000], [-6, 1000000]]) {
     for (const sum of sums) {
-      assert.equal(calc(`ROUND(H31,${digits})`, { 'a!H31': sum }), roundToUnit(sum, unit, 'round'), `ROUND ${sum} ${digits}`);
-      assert.equal(calc(`ROUNDDOWN(H31,${digits})`, { 'a!H31': sum }), roundToUnit(sum, unit, 'floor'), `ROUNDDOWN ${sum} ${digits}`);
-      assert.equal(calc(`ROUNDUP(H31,${digits})`, { 'a!H31': sum }), roundToUnit(sum, unit, 'ceil'), `ROUNDUP ${sum} ${digits}`);
+      const cells = { 'a!H31': sum };
+      const at = `${sum} ${digits}`;
+      assert.equal(calc(`ROUND(H31,${digits})`, cells), roundToUnit(sum, unit, 'round'), `ROUND ${at}`);
+      assert.equal(calc(`ROUNDDOWN(H31,${digits})`, cells), roundToUnit(sum, unit, 'floor'), `ROUNDDOWN ${at}`);
+      assert.equal(calc(`ROUNDUP(H31,${digits})`, cells), roundToUnit(sum, unit, 'ceil'), `ROUNDUP ${at}`);
     }
   }
 });
 
 test('TEXT with the two supported formats', () => {
   for (const [text, want] of [
-    ['TEXT(20000000,"#,##0")', '20,000,000'], ['TEXT(0,"#,##0")', '0'], ['TEXT(7,"#,##0")', '7'], ['TEXT(999,"#,##0")', '999'],
-    ['TEXT(1000,"#,##0")', '1,000'], ['TEXT(123456,"#,##0")', '123,456'], ['TEXT(1234567,"#,##0")', '1,234,567'],
-    ['TEXT(999999999999999,"#,##0")', '999,999,999,999,999'],
-    ['TEXT(1234567.4,"#,##0")', '1,234,567'], ['TEXT(1234.5,"#,##0")', '1,235'], ['TEXT(999.5,"#,##0")', '1,000'], ['TEXT(0.5,"#,##0")', '1'],
-    ['TEXT(-1500,"#,##0")', '-1,500'], ['TEXT(-547000,"#,##0")', '-547,000'], ['TEXT(-1234.5,"#,##0")', '-1,235'], ['TEXT(-999999.5,"#,##0")', '-1,000,000'],
-    ['TEXT(-999.4,"#,##0")', '-999'],
+    ['TEXT(20000000,"#,##0")', '20,000,000'], ['TEXT(0,"#,##0")', '0'], ['TEXT(7,"#,##0")', '7'],
+    ['TEXT(999,"#,##0")', '999'], ['TEXT(1000,"#,##0")', '1,000'], ['TEXT(123456,"#,##0")', '123,456'],
+    ['TEXT(1234567,"#,##0")', '1,234,567'], ['TEXT(999999999999999,"#,##0")', '999,999,999,999,999'],
+    ['TEXT(1234567.4,"#,##0")', '1,234,567'], ['TEXT(1234.5,"#,##0")', '1,235'], ['TEXT(999.5,"#,##0")', '1,000'],
+    ['TEXT(0.5,"#,##0")', '1'],
+    ['TEXT(-1500,"#,##0")', '-1,500'], ['TEXT(-547000,"#,##0")', '-547,000'], ['TEXT(-1234.5,"#,##0")', '-1,235'],
+    ['TEXT(-999999.5,"#,##0")', '-1,000,000'], ['TEXT(-999.4,"#,##0")', '-999'],
     ['TEXT(1234567.5,"0")', '1234568'], ['TEXT(2.5,"0")', '3'], ['TEXT(-2.5,"0")', '-3'], ['TEXT(1234,"0")', '1234'],
     ['TEXT(45*0.7,"0")', '32'],                    // same 15-digit view as ROUND
     ['TEXT(-0.4,"0")', '-0'],                      // Excel keeps the sign of a negative number that rounds to zero
@@ -439,7 +467,9 @@ test('TEXT with the two supported formats', () => {
     assert.equal(calc(text), want, text);
   }
   assert.equal(calc('TEXT(H32,"#,##0")', { 'a!H32': 19000000 }), '19,000,000');
-  for (const text of ['TEXT(1,"0.00")', 'TEXT(1,"#,##0.0")', 'TEXT(1,"yyyy")', 'TEXT(1,"")', 'TEXT(1)', 'TEXT(1,"0","0")', 'TEXT()']) {
+  for (const text of [
+    'TEXT(1,"0.00")', 'TEXT(1,"#,##0.0")', 'TEXT(1,"yyyy")', 'TEXT(1,"")', 'TEXT(1)', 'TEXT(1,"0","0")', 'TEXT()',
+  ]) {
     assert.equal(typeof calc(text).error, 'string', text);
   }
 });
@@ -447,12 +477,16 @@ test('TEXT with the two supported formats', () => {
 test('IF with comparisons', () => {
   const cells = { 'a!A1': 3, 'a!B1': 7, 'a!C1': 'abc', 'a!D1': '' };
   for (const [text, want] of [
-    ['A1=3', true], ['A1<>3', false], ['A1<B1', true], ['A1>B1', false], ['A1<=3', true], ['A1>=B1', false], ['B1>=7', true], ['A1<>B1', true],
+    ['A1=3', true], ['A1<>3', false], ['A1<B1', true], ['A1>B1', false], ['A1<=3', true], ['A1>=B1', false],
+    ['B1>=7', true], ['A1<>B1', true],
     ['C1="ABC"', true],                  // text compares without regard to case
     ['C1<>"abd"', true], ['"a"<"b"', true], ['"b"<="a"', false],
     ['A1<C1', true], ['C1>1000000', true],          // any number sorts before any text
     ['D1=""', true], ['E1=""', true], ['E1=0', true], ['E1<1', true], ['E1<>""', false],
     ['TRUE>C1', true], ['FALSE<TRUE', true],        // logical values sort last
+    // numbers are compared the way they are shown: at 15 significant digits
+    ['0.1+0.2=0.3', true], ['0.1+0.2>0.3', false], ['0.1+0.2<>0.3', false], ['45*0.7=31.5', true], ['45*0.7>=31.5', true],
+    ['1.0000001>1', true], ['1.0000001=1', false], ['17770000*3/100=533100', true], ['-0.5<-0.4', true], ['2>10', false],
   ]) {
     assert.equal(calc(text, cells), want, text);
   }
@@ -486,17 +520,21 @@ test('Excel error values', () => {
   assert.deepEqual(calc('"abc"*2'), { error: '#VALUE!' });
   assert.deepEqual(calc('2+"3"'), { error: '#VALUE!' });               // text is never read as a number
   assert.deepEqual(calc('A1+1', { 'a!A1': '삼' }), { error: '#VALUE!' });
-  assert.deepEqual(calc('A1+1', { 'a!A1': '' }), { error: '#VALUE!' });  // an empty text is still text, unlike an empty cell
+  assert.deepEqual(calc('A1+1', { 'a!A1': '' }), { error: '#VALUE!' });  // an empty text is text, not an empty cell
   assert.deepEqual(calc('E4*D4', { 'a!E4': '300', 'a!D4': 10 }), { error: '#VALUE!' });
   assert.deepEqual(calc('ROUND("x",0)'), { error: '#VALUE!' });
   assert.deepEqual(calc('ROUND(1,"x")'), { error: '#VALUE!' });
   assert.deepEqual(calc('1E308*1E10'), { error: '#NUM!' });
+  assert.deepEqual(calc('1E999'), { error: '#NUM!' });
   assert.deepEqual(calc('ROUNDUP(1,-400)'), { error: '#NUM!' });
   // error values written in a formula, and error values coming from cells, pass through everything
   assert.deepEqual(calc('#REF!*1000'), { error: '#REF!' });
   assert.deepEqual(calc('SUM(#REF!)'), { error: '#REF!' });
   assert.deepEqual(calc('#N/A'), { error: '#N/A' });
-  for (const text of ['1+1/0*2', '-(1/0)', '(1/0)%', '"x"&1/0', '1/0&"x"', '1/0=1', 'SUM(1,1/0)', 'ROUND(1/0,0)', 'ROUND(1,1/0)', 'TEXT(1/0,"0")', 'IF(1=1,1/0,2)']) {
+  for (const text of [
+    '1+1/0*2', '-(1/0)', '(1/0)%', '"x"&1/0', '1/0&"x"', '1/0=1', 'SUM(1,1/0)', 'ROUND(1/0,0)', 'ROUND(1,1/0)',
+    'TEXT(1/0,"0")', 'IF(1=1,1/0,2)',
+  ]) {
     assert.deepEqual(calc(text), { error: '#DIV/0!' }, text);
   }
   const broken = { sheet: 'a', get: () => ({ error: '#NAME?' }) };
@@ -508,16 +546,21 @@ test('Excel error values', () => {
 });
 
 test('unknown functions, unsupported names and bad syntax are errors', () => {
-  assert.match(calc('FOO(1)').error, /FOO/);
-  assert.match(calc('VLOOKUP(A1,B1:C9,2,0)').error, /VLOOKUP/);
-  assert.match(calc('1+foo(2)*3').error, /FOO/);
-  assert.match(calc('단가표').error, /단가표/);
+  assert.deepEqual(calc('FOO(1)'), { error: `${NO_FUNCTION}: FOO` });
+  assert.deepEqual(calc('VLOOKUP(A1,B1:C9,2,0)'), { error: `${NO_FUNCTION}: VLOOKUP` });
+  assert.deepEqual(calc('1+foo(2)*3'), { error: `${NO_FUNCTION}: FOO` });
+  assert.deepEqual(calc('LOG10(100)'), { error: `${NO_FUNCTION}: LOG10` });     // looks like a cell, is a call
+  assert.deepEqual(calc('단가표'), { error: `${NO_NAME}: 단가표` });
+  assert.deepEqual(calc('1+Rate*2'), { error: `${NO_NAME}: Rate` });
+  assert.deepEqual(calc('1+'), { error: UNREADABLE });
+  assert.deepEqual(calc('2^3'), { error: UNREADABLE });
   for (const text of [
     '', '   ', '=', '==1', '1+', '*2', '1+*2', '(1+2', '1+2)', '()', '1 2', '1,5', '1..2', '"abc', '"a" "b"',
     'SUM(1,', 'SUM(1 2)', 'SUM(,1)', 'SUM(1,)', 'SUM()', 'ROUND(1)', 'ROUND(1,2,3)', 'ROUNDUP()', 'ROUNDDOWN(1)',
     "'시트!A1", "'시트'A1", "'시트'", "'시트'!", "'시트'!1", "'시트'!SUM(A1)", 'Sheet1!', 'Sheet1!Sheet2!A1', 'Sheet1!A1:Sheet1!B2',
     'A1:', 'A1:B', ':A1', 'A1:B2:C3', '1:2', 'SUM(A:A)', 'SUM(1:3)', 'A1 B1', 'A0', 'XFE1', 'A1048577', 'AAAA1',
-    '2^3', '{1,2}', '[1]Sheet1!A1', '@A1', 'A1#', '#REF', '#BAD!', '1;2', 'SUM(A1;A2)', 'A1!B1!C1', '"a"!A1', '3A', 'Name', 'A1.B2',
+    '2^3', '{1,2}', '[1]Sheet1!A1', '@A1', 'A1#', '#REF', '#BAD!', '1;2', 'SUM(A1;A2)', 'A1!B1!C1', '"a"!A1', '3A',
+    'Name', 'A1.B2',
   ]) {
     const out = calc(text);
     assert.equal(typeof out?.error, 'string', `${JSON.stringify(text)} gave ${JSON.stringify(out)}`);
@@ -536,8 +579,9 @@ test('evalFormula never throws', () => {
   assert.equal(typeof evalFormula('A1+1', null).error, 'string');
   assert.equal(typeof evalFormula('A1+1', {}).error, 'string');
   assert.equal(typeof evalFormula('SUM(A1:B2)', { sheet: 'a', get: 5 }).error, 'string');
-  assert.equal(typeof evalFormula('A1+1', { sheet: 'a', get: () => { throw new Error('boom'); } }).error, 'string');
-  assert.equal(typeof evalFormula('SUM(A1:A3)', { sheet: 'a', get: () => { throw new TypeError('boom'); } }).error, 'string');
+  const failing = (Kind) => ({ sheet: 'a', get: () => { throw new Kind('boom'); } });
+  assert.equal(typeof evalFormula('A1+1', failing(Error)).error, 'string');
+  assert.equal(typeof evalFormula('SUM(A1:A3)', failing(TypeError)).error, 'string');
   // deep nesting and very long formulas must not exhaust the stack
   assert.equal(typeof evalFormula(`${'('.repeat(5000)}1${')'.repeat(5000)}`, ctx).error, 'string');
   assert.equal(typeof evalFormula(`${'SUM('.repeat(3000)}1${')'.repeat(3000)}`, ctx).error, 'string');
@@ -550,8 +594,11 @@ test('evalFormula never throws', () => {
 });
 
 test('garbage in, a value or an error out', () => {
-  const pieces = ['1', '2.5', '0', '"a"', '""', 'A1', '$B$2', "'시 트'!C3", 'SUM(', 'ROUND(', 'ROUNDUP(', 'IF(', 'TEXT(', '"#,##0"', '(', ')', ',', ':', '+', '-',
-    '*', '/', '&', '=', '<', '>', '<>', '<=', '%', '!', '#REF!', ' ', '"', "'", 'FOO', 'TRUE', '.', 'E', '-6', '\n', '견적갑'];
+  const pieces = [
+    '1', '2.5', '0', '"a"', '""', 'A1', '$B$2', "'시 트'!C3", 'SUM(', 'ROUND(', 'ROUNDUP(', 'IF(', 'TEXT(', '"#,##0"',
+    '(', ')', ',', ':', '+', '-', '*', '/', '&', '=', '<', '>', '<>', '<=', '%', '!', '#REF!', ' ', '"', "'", 'FOO',
+    'TRUE', '.', 'E', '-6', '\n', '견적갑',
+  ];
   const next = sequence(7);
   const ctx = { sheet: 'a', get: (sheet, r, c) => [3, 'x', null, 2.5, true][(r + c) % 5] };
   for (let i = 0; i < 6000; i++) {
@@ -601,7 +648,8 @@ test('recalcWorkbook follows a chain across two sheets, whatever the sheet order
 });
 
 test('recalcWorkbook computes from the inputs, never from cached results', () => {
-  const spec = { sheets: [sheetOf('s', { A1: 2, B1: { f: 'A1*8', v: 999 }, C1: { f: 'B1+1', v: 17 }, D1: { f: 'C1&"개"', v: '?' } })] };
+  const cells = { A1: 2, B1: { f: 'A1*8', v: 999 }, C1: { f: 'B1+1', v: 17 }, D1: { f: 'C1&"개"', v: '?' } };
+  const spec = { sheets: [sheetOf('s', cells)] };
   const { values, errors } = recalcWorkbook(spec);
   assert.deepEqual(errors, []);
   assert.deepEqual([...values], [['s!B1', 16], ['s!C1', 17], ['s!D1', '17개']]);
@@ -612,7 +660,16 @@ test('recalcWorkbook reads sparse rows, style-only cells and odd shapes', () => 
   const styled = { v: null, f: null, s: { border: { b: 'thin' } } };
   const spec = {
     sheets: [
-      { name: '가', rows: [undefined, { h: 15, cells: { 0: { v: 4, f: null, s: null }, 1: styled, 2: { v: null, f: 'SUM(A1:B9)*2', s: null } } }, null, { h: 15 }, { h: 15, cells: {} }] },
+      {
+        name: '가',
+        rows: [
+          undefined,
+          { h: 15, cells: { 0: { v: 4, f: null, s: null }, 1: styled, 2: { v: null, f: 'SUM(A1:B9)*2', s: null } } },
+          null,
+          { h: 15 },
+          { h: 15, cells: {} },
+        ],
+      },
       { name: '나' },
       { name: '다', rows: [{ cells: { 0: { f: "'가'!C2+'나'!A1" }, 1: { v: 1, f: '' }, 2: { v: 2, f: null } } }] },
     ],
@@ -645,10 +702,14 @@ test('circular references are reported, not followed', () => {
   };
   const { values, errors } = recalcWorkbook(spec);
   assert.deepEqual([...values], [['가!D1', 5], ['가!H1', 10]]);
-  assert.deepEqual(errors.map((e) => `${e.sheet}!${e.ref}`), ['가!A1', '가!B1', '가!C1', '가!E1', '가!F3', '가!G1', '나!A1', '나!B1']);
-  for (const e of errors) assert.equal(e.error, 'circular reference');
+  // sheet by sheet, row by row: F3 comes after everything in row 1
+  assert.deepEqual(
+    errors.map((e) => `${e.sheet}!${e.ref}`),
+    ['가!A1', '가!B1', '가!C1', '가!E1', '가!G1', '가!F3', '나!A1', '나!B1'],
+  );
+  for (const e of errors) assert.equal(e.error, CIRCULAR);
   const bad = verifyWorkbook(spec);
-  assert.equal(bad.find((m) => m.ref === 'E1').recalculated, 'circular reference');
+  assert.equal(bad.find((m) => m.ref === 'E1').recalculated, CIRCULAR);
 });
 
 test('a long chain of dependent cells does not exhaust the stack', () => {
@@ -668,7 +729,7 @@ test('a long chain of dependent cells does not exhaust the stack', () => {
   const circle = recalcWorkbook({ sheets: [sheetOf('아래로', down)] });
   assert.equal(circle.values.size, 0);
   assert.equal(circle.errors.length, n);
-  assert.ok(circle.errors.every((e) => e.error === 'circular reference'));
+  assert.ok(circle.errors.every((e) => e.error === CIRCULAR));
 });
 
 test('recalcWorkbook: unknown sheets, unreadable formulas and errors that spread', () => {
@@ -693,9 +754,9 @@ test('recalcWorkbook: unknown sheets, unreadable formulas and errors that spread
   assert.deepEqual(errors, [
     { sheet: 'Sheet1', ref: 'A1', error: '#REF!' },
     { sheet: 'Sheet1', ref: 'A2', error: '#REF!' },
-    { sheet: 'Sheet1', ref: 'A3', error: 'syntax error' },
-    { sheet: 'Sheet1', ref: 'A4', error: 'syntax error' },
-    { sheet: 'Sheet1', ref: 'A5', error: 'unsupported function VLOOKUP' },
+    { sheet: 'Sheet1', ref: 'A3', error: UNREADABLE },
+    { sheet: 'Sheet1', ref: 'A4', error: UNREADABLE },
+    { sheet: 'Sheet1', ref: 'A5', error: `${NO_FUNCTION}: VLOOKUP` },
     { sheet: 'Sheet1', ref: 'A6', error: '#DIV/0!' },
     { sheet: 'Sheet1', ref: 'A7', error: '#DIV/0!' },
     { sheet: 'Sheet1', ref: 'A8', error: '#VALUE!' },
@@ -707,7 +768,11 @@ test('recalcWorkbook clips a huge range to the cells that exist', () => {
   for (let i = 1; i <= 200; i++) data[`${colName(i % 7)}${i}`] = i;
   const spec = {
     sheets: [
-      sheetOf('표지', { A1: { f: "SUM('내역'!A1:XFD1048576)" }, A2: { f: "SUM('내역'!A150:XFD1048576)" }, A3: { f: "SUM('내역'!H1:XFD1048576)" } }),
+      sheetOf('표지', {
+        A1: { f: "SUM('내역'!A1:XFD1048576)" },
+        A2: { f: "SUM('내역'!A150:XFD1048576)" },
+        A3: { f: "SUM('내역'!H1:XFD1048576)" },
+      }),
       sheetOf('내역', data),
     ],
   };
@@ -725,8 +790,16 @@ test('recalcWorkbook clips a huge range to the cells that exist', () => {
 test('verifyWorkbook reports exactly the cell whose cached value is wrong', () => {
   const make = (subtotal) => ({
     sheets: [
-      sheetOf('견적갑', { H16: { f: "'내역서'!F6*1000", v: 4800000 }, H17: { f: 'ROUND(H16*3/100,0)', v: 144000 }, B12: { f: '"합계 "&TEXT(H16+H17,"#,##0")', v: '합계 4,944,000' } }),
-      sheetOf('내역서', { D4: 10, E4: 300, F4: { f: 'E4*D4', v: 3000 }, D5: 6, E5: 300, F5: { f: 'E5*D5', v: 1800 }, F6: { f: 'SUM(F4:F5)', v: subtotal } }),
+      sheetOf('견적갑', {
+        H16: { f: "'내역서'!F6*1000", v: 4800000 },
+        H17: { f: 'ROUND(H16*3/100,0)', v: 144000 },
+        B12: { f: '"합계 "&TEXT(H16+H17,"#,##0")', v: '합계 4,944,000' },
+      }),
+      sheetOf('내역서', {
+        D4: 10, E4: 300, F4: { f: 'E4*D4', v: 3000 },
+        D5: 6, E5: 300, F5: { f: 'E5*D5', v: 1800 },
+        F6: { f: 'SUM(F4:F5)', v: subtotal },
+      }),
     ],
   });
   assert.deepEqual(verifyWorkbook(make(4800)), []);
@@ -742,8 +815,11 @@ test('verifyWorkbook: tolerance for numbers, exact text, missing and wrong kinds
   assert.deepEqual(check({ f: '0.1+0.2', v: 0.3 }), []);
   assert.deepEqual(check({ f: '1/3', v: 0.3333333 }), []);
   assert.deepEqual(check({ f: '1/3', v: 0.33333 }), report(0.33333, 1 / 3));
-  assert.deepEqual(check({ f: '100+1', v: 101.000001 }), []);
-  assert.deepEqual(check({ f: '100+1', v: 101.00001 }), report(101.00001, 101));
+  assert.deepEqual(check({ f: '100+1', v: 101.0000005 }), []);
+  assert.deepEqual(check({ f: '100+1', v: 100.9999995 }), []);
+  assert.deepEqual(check({ f: '100+1', v: 101.000002 }), report(101.000002, 101));
+  assert.deepEqual(check({ f: '100+1', v: 100.999998 }), report(100.999998, 101));
+  assert.deepEqual(check({ f: '19547000+0', v: 19547001 }), report(19547001, 19547000));      // one won off is off
   assert.deepEqual(check({ f: '100+1', v: 100 }), report(100, 101));
   assert.deepEqual(check({ f: '100+1', v: NaN }).length, 1);
   // text: exactly equal
@@ -753,7 +829,8 @@ test('verifyWorkbook: tolerance for numbers, exact text, missing and wrong kinds
   // a formula cell without a cached value
   assert.deepEqual(check({ f: '1+1', v: null }), report(null, 2));
   assert.deepEqual(check({ f: '1+1' }), report(null, 2));
-  assert.deepEqual(verifyWorkbook({ sheets: [{ name: 's', rows: [{ cells: { 0: { f: '1+1' } } }] }] }), [{ sheet: 's', ref: 'A1', cached: null, recalculated: 2 }]);
+  const bare = { sheets: [{ name: 's', rows: [{ cells: { 0: { f: '1+1' } } }] }] };
+  assert.deepEqual(verifyWorkbook(bare), [{ sheet: 's', ref: 'A1', cached: null, recalculated: 2 }]);
   // number against text
   assert.deepEqual(check({ f: '1+1', v: '2' }), report('2', 2));
   assert.deepEqual(check({ f: '"2"', v: 2 }), report(2, '2'));
@@ -761,14 +838,14 @@ test('verifyWorkbook: tolerance for numbers, exact text, missing and wrong kinds
   // a formula that ends in an error never matches, whatever is cached
   assert.deepEqual(check({ f: '1/0', v: 0 }), report(0, '#DIV/0!'));
   assert.deepEqual(check({ f: '1/0', v: '#DIV/0!' }), report('#DIV/0!', '#DIV/0!'));
-  assert.deepEqual(check({ f: 'SUM(', v: 5 }), report(5, 'syntax error'));
-  assert.deepEqual(check({ f: 'Z9+1', v: 5 }), report(5, 'circular reference'));
+  assert.deepEqual(check({ f: 'SUM(', v: 5 }), report(5, UNREADABLE));
+  assert.deepEqual(check({ f: 'Z9+1', v: 5 }), report(5, CIRCULAR));
   // cells without a formula are not checked
   assert.deepEqual(verifyWorkbook({ sheets: [sheetOf('s', { A1: 5, B1: '=A1*2', C1: null })] }), []);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The formulas this app writes (plan Task 9, "Formulas" and "Detail"), at the addresses of the standard form,
+// The formulas this app writes into the cover sheet and the detail sheet, at the addresses of the standard form,
 // with the dummy quote Q1: direct 17,770,000 + 3 % + 7 % = 19,547,000, rounded to 20,000,000.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -776,8 +853,10 @@ function q1Cells() {
   const cover = {
     B12: { f: '"合計金額 : "&TEXT(H32,"#,##0")&"원정(VAT별도)"', v: '合計金額 : 20,000,000원정(VAT별도)' },
     H12: { f: 'H32', v: 20000000 },
-    B16: 1, C16: '설계', D16: 'M/D 기준', E16: '식', F16: 1, G16: { f: 'H16', v: 4800000 }, H16: { f: "'내역서'!F6*1000", v: 4800000 },
-    B17: 2, C17: '제작', D17: '컨베이어 L=18m', E17: '식', F17: 1, G17: { f: 'H17', v: 12970000 }, H17: { f: "'내역서'!F11*1000", v: 12970000 },
+    B16: 1, C16: '설계', D16: 'M/D 기준', E16: '식', F16: 1,
+    G16: { f: 'H16', v: 4800000 }, H16: { f: "'내역서'!F6*1000", v: 4800000 },
+    B17: 2, C17: '제작', D17: '컨베이어 L=18m', E17: '식', F17: 1,
+    G17: { f: 'H17', v: 12970000 }, H17: { f: "'내역서'!F11*1000", v: 12970000 },
     B27: 3, C27: '관리비', E27: '%', F27: 3, H27: { f: 'ROUND(SUM(H16:H26)*F27/100,0)', v: 533100 },
     B28: 4, C28: '기업이윤', E28: '%', F28: 7, H28: { f: 'ROUND(SUM(H16:H26)*F28/100,0)', v: 1243900 },
     B31: '소  계', H31: { f: 'SUM(H16:H30)', v: 19547000 },
@@ -786,7 +865,7 @@ function q1Cells() {
   };
   // rows of the item area without a group keep their styles and have no values
   for (let row = 18; row <= 26; row++) {
-    for (const col of ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']) cover[`${col}${row}`] = { v: null, f: null, s: { size: 10 } };
+    for (const col of 'BCDEFGHI') cover[`${col}${row}`] = { v: null, f: null, s: { size: 10 } };
   }
   const detail = {
     A1: '내   역   서',
@@ -854,16 +933,24 @@ test('standard form: a wrong number anywhere shows up as that cell', () => {
   ]);
   // a subtotal whose range runs into itself
   const self = q1Book(({ detail }) => { detail.F6.f = 'SUM(F4:F6)'; });
-  assert.deepEqual(verifyWorkbook(self).find((m) => m.sheet === '내역서' && m.ref === 'F6'), { sheet: '내역서', ref: 'F6', cached: 4800, recalculated: 'circular reference' });
+  assert.deepEqual(
+    verifyWorkbook(self).find((m) => m.sheet === '내역서' && m.ref === 'F6'),
+    { sheet: '내역서', ref: 'F6', cached: 4800, recalculated: CIRCULAR },
+  );
   // the sentence of the header line
   const sentence = q1Book(({ cover }) => { cover.B12.v = '合計金額 : 20000000원정(VAT별도)'; });
-  assert.deepEqual(verifyWorkbook(sentence), [{ sheet: '견적갑', ref: 'B12', cached: '合計金額 : 20000000원정(VAT별도)', recalculated: '合計金額 : 20,000,000원정(VAT별도)' }]);
+  assert.deepEqual(verifyWorkbook(sentence), [{
+    sheet: '견적갑',
+    ref: 'B12',
+    cached: '合計金額 : 20000000원정(VAT별도)',
+    recalculated: '合計金額 : 20,000,000원정(VAT별도)',
+  }]);
 });
 
 test('standard form: the adjust modes change only the total formula', () => {
   for (const [formula, total] of [
-    ['ROUNDDOWN(H31,-6)', 19000000], ['ROUNDUP(H31,-6)', 20000000], ['ROUND(H31,-4)', 19550000], ['ROUND(H31,-5)', 19500000],
-    ['ROUNDDOWN(H31,-3)', 19547000], ['H31', 19547000],
+    ['ROUNDDOWN(H31,-6)', 19000000], ['ROUNDUP(H31,-6)', 20000000], ['ROUND(H31,-4)', 19550000],
+    ['ROUND(H31,-5)', 19500000], ['ROUNDDOWN(H31,-3)', 19547000], ['H31', 19547000],
   ]) {
     const book = q1Book(({ cover }) => setTotal(cover, formula, total));
     assert.deepEqual(verifyWorkbook(book), [], formula);
@@ -931,22 +1018,35 @@ test('standard form: decimal quantities use ROUND, and exact halves go up', () =
 test('standard form: a note row inside the subtotal range, and a lump group', () => {
   const book = {
     sheets: [
-      sheetOf('견적갑', { H16: { f: "'내역서'!F7*1000", v: 4800000 }, H17: { f: "'내역서'!F10*1000", v: 1500000 }, H31: { f: 'SUM(H16:H30)', v: 6300000 } }),
+      sheetOf('견적갑', {
+        H16: { f: "'내역서'!F7*1000", v: 4800000 },
+        H17: { f: "'내역서'!F10*1000", v: 1700000 },
+        H31: { f: 'SUM(H16:H30)', v: 6500000 },
+      }),
       sheetOf('내역서', {
         A3: 1, B3: '1. 설계',
         A4: 1, B4: '기구 설계', D4: 10, E4: 300, F4: { f: 'E4*D4', v: 3000 },
-        B5: '※ 현장 실측 후 확정',                                   // note row: text only, merged across B:G
+        B5: '설명',                                                   // note row: text only, merged across B:G
         A6: 2, B6: '제어 설계', D6: 6, E6: 300, F6: { f: 'E6*D6', v: 1800 },
         B7: '1. 소계', D7: { f: 'SUM(D4:D6)', v: 16 }, F7: { f: 'SUM(F4:F6)', v: 4800 },
         A8: 2, B8: '2. 현장 가설',
-        A9: 1, B9: '현장 가설', D9: 1, E9: 1500, F9: { f: 'E9*D9', v: 1500 },     // lump group: its one row, 1식
-        B10: '2. 소계', F10: { f: 'SUM(F9:F9)', v: 1500 },
-        B11: '총 소  계', F11: { f: 'F7+F10', v: 6300 },
-        B12: 'GRAND TOTAL', F12: { f: 'F11*1000', v: 6300000 },
+        A9: 1, B9: '현장 가설', D9: 1, E9: 1700, F9: { f: 'E9*D9', v: 1700 },     // lump group: its one row, 1식
+        B10: '2. 소계', F10: { f: 'SUM(F9:F9)', v: 1700 },
+        B11: '총 소  계', F11: { f: 'F7+F10', v: 6500 },
+        B12: 'GRAND TOTAL', F12: { f: 'F11*1000', v: 6500000 },
       }),
     ],
   };
   assert.deepEqual(verifyWorkbook(book), []);
+  assert.equal(recalcWorkbook(book).values.get('견적갑!H31'), 6500000);
+  // Text inside a SUM range is skipped, but text as an operand of * is an error, and the error spreads.
+  const detailRows = book.sheets[1].rows;
+  detailRows[4].cells[3] = { v: '-', f: null, s: null };                  // D5
+  assert.deepEqual(verifyWorkbook(book), []);
+  detailRows[4].cells[5] = { v: 0, f: 'E5*D5', s: null };                 // F5
+  assert.deepEqual(verifyWorkbook(book).map((m) => `${m.ref}=${m.recalculated}`), [
+    'H16=#VALUE!', 'H31=#VALUE!', 'F5=#VALUE!', 'F7=#VALUE!', 'F11=#VALUE!', 'F12=#VALUE!',
+  ]);
 });
 
 test('standard form: tail rows of the detail sheet', () => {

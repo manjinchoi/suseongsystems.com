@@ -42,12 +42,9 @@ const NAMELESS_FOLDER = '브라우저 임시 폴더';
  * Turns whatever a browser call threw into a StoreError; a StoreError passes through unchanged.
  * NoModificationAllowedError / InvalidModificationError -> 'locked', NotFoundError -> 'gone',
  * NotAllowedError / SecurityError -> 'denied', QuotaExceededError -> 'quota', anything else -> 'unknown'.
- * @param {unknown} err
- * @param {{ locked?: string, gone?: string, denied?: string, quota?: string, unknown?: string }} [messages]
- *   Korean texts that replace the general one for a code
- * @returns {StoreError}
+ * `messages` holds Korean texts that replace the general one for a code.
  */
-export function toStoreError(err, messages = {}) {
+function toStoreError(err, messages = {}) {
   if (err instanceof StoreError) return err;
   const code = CODE_BY_ERROR_NAME.get(err ? err.name : '') || 'unknown';
   return new StoreError(code, messages[code] || MESSAGES[code], { cause: err });
@@ -119,16 +116,27 @@ function stampOf(file, savedAt) {
   return { lastModified: file.lastModified, size: file.size, savedAt };
 }
 
+/** The text of a JSON file. Only an object is a quote or settings; anything else would wipe out what is on disk. */
 function jsonBytes(value) {
-  const text = JSON.stringify(value, null, 1);
+  const isObject = Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  const text = isObject ? JSON.stringify(value, null, 1) : undefined;
   if (typeof text !== 'string') throw new StoreError('unknown', MSG_NOTHING_TO_SAVE);
   return new TextEncoder().encode(`${text}\n`);
 }
 
-function asBytes(value) {
-  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  throw new StoreError('unknown', MSG_NOTHING_TO_SAVE);
+/**
+ * The bytes of a file that is about to be written or handed to the user.
+ * @param {Uint8Array|ArrayBufferView|ArrayBuffer} value
+ * @returns {Uint8Array} the same bytes (not a copy).
+ *   Throws StoreError 'unknown' (`저장할 내용이 없습니다.`) for anything that is not bytes and for no bytes at all,
+ *   so that a mistake of the calling code never ends as an empty or meaningless file.
+ */
+export function bytesToSave(value) {
+  let bytes = null;
+  if (ArrayBuffer.isView(value)) bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
+  if (!bytes || bytes.byteLength === 0) throw new StoreError('unknown', MSG_NOTHING_TO_SAVE);
+  return bytes;
 }
 
 /** Removes the empty file that getFileHandle({ create: true }) left behind when the first write to it failed. */
@@ -143,32 +151,54 @@ async function removeIfEmpty(parent, handle, name) {
 /**
  * Replaces the content of a file and resolves to the File as it is on disk afterwards.
  * The browser writes into a temporary copy and swaps it in on close(), so a failure at any point leaves the old
- * content untouched. A file that was created only for this write is removed again when the write fails.
+ * content untouched. A file whose size on disk is not the size that was written is reported, never passed off
+ * as saved.
+ */
+async function swapIn(handle, bytes) {
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(bytes);
+    await writable.close();
+  } catch (err) {
+    try {
+      await writable.abort();
+    } catch {
+      // The stream is already closed or broken; the temporary copy is gone with it.
+    }
+    throw err;
+  }
+  const file = await handle.getFile();
+  if (file.size !== bytes.byteLength) throw new StoreError('unknown', MSG_NOT_VERIFIED);
+  return file;
+}
+
+/**
+ * Writes bytes into a file the user chose outside the work folder (the save dialog), the same careful way the
+ * work folder is written: all or nothing, and checked afterwards.
+ * @param {FileSystemFileHandle} handle
+ * @param {Uint8Array} bytes
+ * @param {{ locked?: string, gone?: string, denied?: string, quota?: string, unknown?: string }} [messages]
+ *   Korean texts that replace the general one for a code
+ * @returns {Promise<void>} Rejects with a StoreError (for example 'locked': the file is open in Excel).
+ */
+export async function writeFileHandle(handle, bytes, messages = {}) {
+  await guarded(() => swapIn(handle, bytes), messages);
+}
+
+/**
+ * Writes a file of the work folder by name and resolves to the File as it is on disk afterwards.
+ * A file that was created only for this write is removed again when the write fails.
  */
 async function putFile(parent, name, bytes) {
   let handle = await orNull(() => parent.getFileHandle(name));
   const created = !handle;
   if (created) handle = await parent.getFileHandle(name, { create: true });
   try {
-    const writable = await handle.createWritable();
-    try {
-      await writable.write(bytes);
-      await writable.close();
-    } catch (err) {
-      try {
-        await writable.abort();
-      } catch {
-        // The stream is already closed or broken; the temporary copy is gone with it.
-      }
-      throw err;
-    }
+    return await swapIn(handle, bytes);
   } catch (err) {
     if (created) await removeIfEmpty(parent, handle, name);
     throw err;
   }
-  const file = await handle.getFile();
-  if (file.size !== bytes.byteLength) throw new StoreError('unknown', MSG_NOT_VERIFIED);
-  return file;
 }
 
 function testHook() {
@@ -283,7 +313,7 @@ export async function readSettings(dir) {
 /**
  * Writes 설정.json (pretty-printed, 1-space indent).
  * @param {FileSystemDirectoryHandle} dir
- * @param {object} settings
+ * @param {object} settings  anything that is not an object is refused (StoreError 'unknown') and nothing is written
  * @returns {Promise<void>}
  */
 export async function writeSettings(dir, settings) {
@@ -357,7 +387,7 @@ function conflictOf(onDisk, expect) {
  * Setting quote.meta.savedAt / savedBy before the call is the caller's job.
  * @param {FileSystemDirectoryHandle} dir
  * @param {string} name  file name inside 견적작업 (the folder is created on the first save)
- * @param {object} quote
+ * @param {object} quote  anything that is not an object is refused (StoreError 'unknown') and nothing is written
  * @param {{ expect?: { savedAt: string|null }|null, force?: boolean }} [options]
  * @returns {Promise<{ ok: true, stamp: { lastModified: number, size: number, savedAt: string|null } }
  *   | { ok: false, conflict: { exists?: true, deleted?: true, savedAt?: string|null, savedBy?: string|null } }>}
@@ -451,12 +481,12 @@ export async function readCatalogBytes(dir) {
  * Writes 품목단가표.xlsx. The file that is there now is first copied to 품목단가표_이전.xlsx; when that copy cannot
  * be made the catalogue is not touched.
  * @param {FileSystemDirectoryHandle} dir
- * @param {Uint8Array} bytes
+ * @param {Uint8Array} bytes  no bytes at all are refused (StoreError 'unknown') and nothing is written
  * @returns {Promise<void>}
  */
 export async function writeCatalogBytes(dir, bytes) {
   await guarded(async () => {
-    const data = asBytes(bytes);
+    const data = bytesToSave(bytes);
     const current = await orNull(async () => (await dir.getFileHandle(CATALOG_FILE)).getFile());
     if (current) await putFile(dir, CATALOG_BACKUP_FILE, new Uint8Array(await current.arrayBuffer()));
     await putFile(dir, CATALOG_FILE, data);

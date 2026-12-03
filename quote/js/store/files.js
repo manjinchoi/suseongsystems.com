@@ -1,7 +1,8 @@
 // Files that do not live in the work folder: opening files the user chooses (work files on a phone, workbooks
 // to import, a seal picture) and handing a finished file to the user (save dialog, or a download).
-import { StoreError, toStoreError } from './folder.js';
+import { StoreError, bytesToSave, writeFileHandle } from './folder.js';
 
+const MAX_OPEN_BYTES = 100_000_000; // far above any quote, workbook or picture this program reads
 const REVOKE_AFTER_MS = 60_000;
 const SAVE_PICKER_ID = 'ss-quote-output';
 const DEFAULT_MIME = 'application/octet-stream';
@@ -13,6 +14,8 @@ const MSG_SAVE_DENIED = '이 위치에는 저장하지 못했습니다. 다른 �
 let waiting = null;
 
 async function readFile(file) {
+  // A file picked by mistake (a video, a disk image) must not be pulled into memory: on a phone that ends the page.
+  if (file.size > MAX_OPEN_BYTES) throw new StoreError('unknown', `${file.name} 파일이 너무 큽니다.`);
   try {
     return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
   } catch (err) {
@@ -25,7 +28,9 @@ async function readFile(file) {
  * @param {object} [options]
  * @param {string} [options.accept]  what the chooser offers, for example '.xlsx' or '.json'
  * @param {boolean} [options.multiple]  whether several files may be chosen
- * @returns {Promise<{ name: string, bytes: Uint8Array }[]>} in the order chosen; [] when the user cancels
+ * @returns {Promise<{ name: string, bytes: Uint8Array }[]>} in the order chosen; [] when the user cancels.
+ *   Rejects with StoreError 'unknown' and a message that names the file when one of them cannot be read or is
+ *   larger than 100 MB.
  */
 export function openFiles({ accept = '', multiple = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -67,22 +72,21 @@ function pickerOptions(suggestedName, mime) {
   return options;
 }
 
+/** Removes the empty file the save dialog made for a save that then failed (a file with content is left alone). */
+async function removeIfEmpty(handle) {
+  try {
+    if (typeof handle.remove === 'function' && (await handle.getFile()).size === 0) await handle.remove();
+  } catch {
+    // The file cannot be reached any more; there is nothing left to tidy up.
+  }
+}
+
 async function writeTo(handle, bytes) {
   try {
-    const writable = await handle.createWritable();
-    try {
-      await writable.write(bytes);
-      await writable.close();
-    } catch (err) {
-      try {
-        await writable.abort();
-      } catch {
-        // The stream is already closed or broken.
-      }
-      throw err;
-    }
+    await writeFileHandle(handle, bytes, { denied: MSG_SAVE_DENIED });
   } catch (err) {
-    throw toStoreError(err, { denied: MSG_SAVE_DENIED });
+    await removeIfEmpty(handle);
+    throw err;
   }
 }
 
@@ -110,9 +114,11 @@ function download(suggestedName, bytes, mime) {
  * @param {string} [mime]
  * @returns {Promise<'saved'|'downloaded'|'cancelled'>} 'saved' = written where the user chose,
  *   'downloaded' = sent to the browser's download folder, 'cancelled' = the user closed the save dialog.
- *   Rejects with a StoreError when the chosen file cannot be written (for example 'locked': it is open in Excel).
+ *   Rejects with a StoreError when the chosen file cannot be written (for example 'locked': it is open in Excel)
+ *   and when there are no bytes to save.
  */
 export async function saveBytes(suggestedName, bytes, mime = DEFAULT_MIME) {
+  const data = bytesToSave(bytes);
   const type = mime || DEFAULT_MIME;
   if (typeof globalThis.showSaveFilePicker === 'function' && !globalThis.__SS_QUOTE_TEST__) {
     let handle = null;
@@ -124,10 +130,10 @@ export async function saveBytes(suggestedName, bytes, mime = DEFAULT_MIME) {
       // reach the user, so it goes out as a download.
     }
     if (handle) {
-      await writeTo(handle, bytes);
+      await writeTo(handle, data);
       return 'saved';
     }
   }
-  download(suggestedName, bytes, type);
+  download(suggestedName, data, type);
   return 'downloaded';
 }

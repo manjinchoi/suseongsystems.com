@@ -259,12 +259,13 @@ a {
   user-select: none;
 }
 
-.ui-btn:hover {
+/* A disabled control does not answer the mouse; :where() keeps these selectors as light as before. */
+.ui-btn:hover:where(:not(:disabled)) {
   border-color: var(--ink);
   background: var(--surface);
 }
 
-.ui-btn:active {
+.ui-btn:active:where(:not(:disabled)) {
   background: var(--line);
 }
 
@@ -274,8 +275,8 @@ a {
   color: var(--on-brand);
 }
 
-.ui-btn--primary:hover,
-.ui-btn--primary:active {
+.ui-btn--primary:hover:where(:not(:disabled)),
+.ui-btn--primary:active:where(:not(:disabled)) {
   border-color: var(--brand-deep);
   background: var(--brand-deep);
 }
@@ -287,8 +288,8 @@ a {
   color: var(--brand);
 }
 
-.ui-btn--ghost:hover,
-.ui-btn--ghost:active {
+.ui-btn--ghost:hover:where(:not(:disabled)),
+.ui-btn--ghost:active:where(:not(:disabled)) {
   border-color: transparent;
   background: var(--brand-soft);
 }
@@ -298,8 +299,8 @@ a {
   color: var(--danger);
 }
 
-.ui-btn--danger:hover,
-.ui-btn--danger:active {
+.ui-btn--danger:hover:where(:not(:disabled)),
+.ui-btn--danger:active:where(:not(:disabled)) {
   border-color: var(--danger);
   background: var(--danger-soft);
 }
@@ -347,10 +348,15 @@ a {
   cursor: pointer;
 }
 
-.ui-icon-btn:hover {
+.ui-icon-btn:hover:where(:not(:disabled)) {
   border-color: var(--line);
   background: var(--surface);
   color: var(--ink);
+}
+
+.ui-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .ui-x {
@@ -593,7 +599,7 @@ a {
   visibility: hidden;
 }
 
-.ui-check__box:hover {
+.ui-check__box:hover:where(:not(:disabled)) {
   border-color: var(--ink);
 }
 
@@ -623,7 +629,7 @@ a {
 /* ---- Tabs: the strip draws its own bottom hairline and scrolls sideways when it does not fit ---- */
 .ui-tabs {
   display: flex;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -640,7 +646,7 @@ a {
   flex: none;
   align-items: center;
   gap: 6px;
-  padding: var(--sp-2) var(--sp-1) 6px;
+  padding: var(--sp-2) 6px 6px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -703,6 +709,12 @@ a {
 .ui-tag--danger {
   border-color: var(--danger);
   background: var(--danger-soft);
+}
+
+/* something assumed, not known */
+.ui-tag--dashed {
+  border-style: dashed;
+  border-color: var(--ink);
 }
 
 /* ---- Count: a number in a small filled box ---- */
@@ -842,6 +854,7 @@ a {
   width: min(960px, 100vw - 32px);
 }
 
+/* --ink at half strength; written out because ::backdrop cannot read custom properties in every browser. */
 .ui-dialog::backdrop {
   background: rgba(22, 32, 43, 0.5);
 }

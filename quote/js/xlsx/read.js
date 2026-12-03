@@ -18,7 +18,7 @@ export { XlsxError };
 const MAX_ROWS = 1_048_576;      // the sheet grid: rows 1..1048576, columns A..XFD
 const MAX_COLS = 16_384;
 const MAX_ENTRIES = 65_535;      // what a classic zip directory can list; a workbook has a few dozen entries
-const DATE_1904_SHIFT = 1462;    // days between day 0 of the 1900 and of the 1904 date system
+const DATE_1904_SHIFT = 1462;    // a workbook that counts days from 1904 is this many days behind the usual count
 const SECONDS_PER_DAY = 86_400;
 
 // Number formats that have an id but no text in the file (ECMA-376 Part 1, 18.8.30). Ids that mean something else in
@@ -40,7 +40,7 @@ const BUILTIN_FORMATS = Object.freeze({
   50: 'yyyy"年" mm"月" dd"日"', 51: 'mm-dd', 52: 'yyyy-mm-dd', 53: 'yyyy-mm-dd', 54: 'mm-dd', 55: 'yyyy-mm-dd',
   56: 'yyyy-mm-dd', 57: 'yyyy"年" mm"月" dd"日"', 58: 'mm-dd',
 });
-const GENERAL = Object.freeze({ code: 'General', isDate: false });
+const GENERAL = Object.freeze({ code: 'General', isDate: false, isCalendar: false });
 
 const IMAGE_TYPES = new Map([
   ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'], ['bmp', 'image/bmp'],
@@ -56,22 +56,25 @@ const X_ESCAPE = /_x([0-9A-Fa-f]{4})_/g;
 // What a number format shows literally: "quoted text", [colour / condition / locale], \x, _x (a gap as wide as x), *x (fill).
 const FORMAT_LITERALS = /"[^"]*"?|\[[^\]]*\]?|\\.|_.|\*./g;
 const DATE_LETTER = /(?:^|[^0#])[ymd](?![0#])/i;
+const CALENDAR_LETTER = /(?:^|[^0#])[yd](?![0#])/i;   // a year or a day: a calendar date, not only a time of day
 
 // ---------------------------------------------------------------------------------------------------------------
 // The zip package
 // ---------------------------------------------------------------------------------------------------------------
 
+/** '%EB%8F%84%EC%9E%A5%201.gif' -> '도장 1.gif'. Text with a "%" that is not an escape stays as it is. */
+function percentDecode(text) {
+  if (!text.includes('%')) return text;
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /** Part names compare the way Office compares them: any case, either slash, no leading slash, %-escapes decoded. */
 function partKey(name) {
-  let key = String(name).replace(/\\/g, '/').replace(/^\/+/, '');
-  if (key.includes('%')) {
-    try {
-      key = decodeURIComponent(key);
-    } catch {
-      // not a percent escape after all: the name stays as it is
-    }
-  }
-  return key.toLowerCase();
+  return percentDecode(String(name).replace(/\\/g, '/').replace(/^\/+/, '')).toLowerCase();
 }
 
 /** Unpacks the entries the filter accepts. The filter sees every entry of the zip directory before it is unpacked. */
@@ -128,7 +131,7 @@ function readRels(bytes, source) {
     found.set(id, {
       type: type.slice(type.lastIndexOf('/') + 1).toLowerCase(),
       target: mode === 'External' ? null : resolveTarget(source, target),
-      file: target.slice(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1),
+      file: percentDecode(target.slice(Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1)),
     });
   }
   return found;
@@ -168,14 +171,14 @@ function toBoolean(text) {
   return null;
 }
 
-/** '2026-12-03T12:00:00Z' (a cell of type "d") -> the serial number the same moment has in this workbook. */
-function isoToSerial(text, date1904) {
+/** '2026-12-03T12:00:00Z' (a cell of type "d") -> the Excel serial number of that moment, or null. */
+function isoToSerial(text) {
   const m = ISO_DATE.exec(text.trim());
   if (m === null) return null;
   const day = toDateSerial(m[1]);
   const [hours, minutes, seconds] = [m[2], m[3], m[4]].map((part) => Number(part ?? 0));
   if (!Number.isFinite(day) || hours > 23 || minutes > 59 || seconds >= 60) return null;
-  return day + (hours * 3600 + minutes * 60 + seconds) / SECONDS_PER_DAY - (date1904 ? DATE_1904_SHIFT : 0);
+  return day + (hours * 3600 + minutes * 60 + seconds) / SECONDS_PER_DAY;
 }
 
 /**
@@ -221,7 +224,7 @@ function cellValue(cell, book) {
     case 'e':
       return null;
     case 'd':
-      return text === null ? null : isoToSerial(text, book.date1904);
+      return text === null ? null : isoToSerial(text);
     default:
       return text === null ? null : toNumber(text);
   }
@@ -230,6 +233,36 @@ function cellValue(cell, book) {
 // ---------------------------------------------------------------------------------------------------------------
 // Parts
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The workbook part -> { date1904, sheets: [the attributes of every <sheet>, in tab order] }.
+ * Its start decides whether this is a workbook at all: something that is not XML (the binary .xlsb format) or has
+ * another first element (a text document, a presentation) is 'no-workbook' at once, whatever follows.
+ */
+function readWorkbook(text) {
+  if (!/^\uFEFF?\s*</.test(text)) throw new XlsxError('no-workbook');
+  const sheets = [];
+  let date1904 = false;
+  let depth = 0;
+  let inSheets = false;
+  scanXml(text, {
+    open(name, attrs) {
+      depth += 1;
+      if (depth === 1) {
+        if (name !== 'workbook') throw new XlsxError('no-workbook');
+      } else if (depth === 2) {
+        inSheets = name === 'sheets';
+        if (name === 'workbookPr') date1904 = ['1', 'true', 'on'].includes(attrs.date1904);
+      } else if (depth === 3 && inSheets && name === 'sheet') {
+        sheets.push(attrs);
+      }
+    },
+    close() {
+      depth -= 1;
+    },
+  });
+  return { date1904, sheets };
+}
 
 /**
  * xl/sharedStrings.xml -> the strings. A string is the text of its <t> and of the <t> of its rich-text runs;
@@ -278,14 +311,16 @@ function readSharedStrings(text, maxItems) {
 }
 
 /**
- * Whether a number-format code shows a date or a time: with everything it prints literally removed, it still has a
- * y, d or m that does not sit next to a digit placeholder (0 or #).
+ * What a number-format code makes of a number. `isDate`: it shows a date or a time — with everything it prints
+ * literally removed, the code still has a y, d or m that does not sit next to a digit placeholder (0 or #).
+ * `isCalendar`: it shows a year or a day, so the number is a day count and not only a time of day or a duration.
  */
-function isDateFormat(code) {
-  return DATE_LETTER.test(code.replace(FORMAT_LITERALS, ''));
+function describeFormat(code) {
+  const letters = code.replace(FORMAT_LITERALS, '');
+  return { code, isDate: DATE_LETTER.test(letters), isCalendar: CALENDAR_LETTER.test(letters) };
 }
 
-/** xl/styles.xml -> for every cell format (the `s` of a cell) its number-format code and whether that is a date. */
+/** xl/styles.xml -> for every cell format (the `s` of a cell) its number format: { code, isDate, isCalendar }. */
 function readFormats(text, maxItems) {
   const custom = new Map();   // numFmtId -> code, as the file defines it
   const ids = [];             // numFmtId of each cell format
@@ -306,8 +341,7 @@ function readFormats(text, maxItems) {
   return ids.map((id) => {
     let format = byId.get(id);
     if (format === undefined) {
-      const code = custom.get(id) ?? BUILTIN_FORMATS[id] ?? 'General';
-      format = { code, isDate: isDateFormat(code) };
+      format = describeFormat(custom.get(id) ?? BUILTIN_FORMATS[id] ?? 'General');
       byId.set(id, format);
     }
     return format;
@@ -366,8 +400,11 @@ function readSheet(text, book) {
       if (book.cellCount > book.maxCells) throw new XlsxError('too-large');
       const format = book.formats[cell.style] ?? GENERAL;
       const f = cell.formula === null || cell.formula === '' ? null : cell.formula;
+      let v = cellValue(cell, book);
+      // A workbook that counts days from 1904 (old Mac files): its dates are handed out in the usual count.
+      if (book.date1904 && format.isCalendar && cell.type !== 'd' && typeof v === 'number') v += DATE_1904_SHIFT;
       cells.set(`${cell.r},${cell.c}`, {
-        v: cellValue(cell, book),
+        v,
         f,
         sharedFormula: cell.shared && f === null,
         fmtCode: format.code,
@@ -490,10 +527,12 @@ function readImages(sheetName, text, rels, parts) {
       inside = { r, c };
     } else if (anchor !== null && node.name === 'blip') {
       const rel = rels.get(node.attrs.embed);
-      const bytes = rel !== undefined && rel.type === 'image' && rel.target !== null ? parts.get(rel.target) : undefined;
-      if (bytes !== undefined) {
+      const packed = rel !== undefined && rel.type === 'image' && rel.target !== null ? parts.get(rel.target) : undefined;
+      if (packed !== undefined) {
         const extension = rel.file.slice(rel.file.lastIndexOf('.') + 1).toLowerCase();
         const mime = IMAGE_TYPES.get(extension) ?? 'application/octet-stream';
+        // The unzip buffer is as large as the zip directory claimed; a picture gets exactly its own bytes.
+        const bytes = packed.byteLength === packed.buffer.byteLength ? packed : packed.slice();
         images.push({ sheet: sheetName, name: rel.file, mime, bytes, r: anchor.r, c: anchor.c });
       }
     }
@@ -565,9 +604,8 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
     return xmlText(bytes);
   };
 
-  const workbook = parseXml(textOf(main));
-  if (workbook.name !== 'workbook') throw new XlsxError('no-workbook');
-  const date1904 = ['1', 'true', 'on'].includes(child(workbook, 'workbookPr')?.attrs.date1904);
+  const workbook = readWorkbook(textOf(main));
+  const { date1904 } = workbook;
   const book = {
     strings: stringsPart === undefined ? [] : readSharedStrings(textOf(stringsPart), maxCells),
     formats: stylesPart === undefined ? [] : readFormats(textOf(stylesPart), maxCells),
@@ -578,15 +616,12 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
 
   const sheets = [];
   const images = [];
-  for (const node of child(workbook, 'sheets')?.children ?? []) {
-    if (node.name !== 'sheet') continue;
-    const rel = relsOf(main).get(node.attrs.id);
+  for (const { id, name = '', state } of workbook.sheets) {
+    const rel = relsOf(main).get(id);
     if (rel === undefined) throw new XlsxError('bad-xml');
     if (rel.type !== 'worksheet') continue;   // chart sheets, dialog sheets and macro sheets have no cells
     if (rel.target === null) throw new XlsxError('bad-xml');
-    const name = node.attrs.name ?? '';
     const { cells, maxRow, maxCol, merges, drawingId } = readSheet(textOf(rel.target), book);
-    const state = node.attrs.state;
     sheets.push({ name, hidden: state === 'hidden' || state === 'veryHidden', cells, maxRow, maxCol, merges });
     const drawing = relsOf(rel.target).get(drawingId);
     if (drawing !== undefined && drawing.type === 'drawing' && drawing.target !== null && parts.has(drawing.target)) {
@@ -605,7 +640,8 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
  *
  * Returns RawWorkbook = { application, date1904, sheets, images }:
  * - `application`: the program named in the document properties ('' when the file does not say).
- * - `date1904`: true when the file counts days from 1904 (old Mac workbooks): add 1462 to its date serials.
+ * - `date1904`: true when the file itself counts days from 1904 (old Mac workbooks). Its dates are already
+ *   converted (see `v`); the flag only tells where numbers that are not formatted as dates may come from.
  * - `sheets`: the worksheets in workbook order (chart sheets are left out), each
  *   { name, hidden, cells: Map<'r,c', RawCell>, maxRow, maxCol, merges: [{ r1, c1, r2, c2 }] } with 0-based rows and
  *   columns; maxRow / maxCol are the largest indexes that hold a cell, -1 for an empty sheet.
@@ -613,11 +649,14 @@ function readPackage(data, { maxUnzippedBytes, maxCells }) {
  *
  * RawCell = { v, f, sharedFormula, fmtCode, isDate }:
  * - `v`: string, number, boolean, or null (an error value, a formula without a cached result, unreadable content).
+ *   A date is a number: the serial that counts days from 1900 (2026-12-03 is 46359), also for a file that counts
+ *   from 1904 — there 1462 is added to every number whose format shows a year or a day.
  * - `f`: formula text without '=', or null. Formulas are never evaluated here.
  * - `sharedFormula`: true for a cell that takes its formula from another cell (shared formula); its `f` is null.
  * - `fmtCode`: the number-format code ('General' when the file has none); `isDate`: whether that code shows a date
  *   or time. It describes the format only — check that `v` is a number before treating it as a date serial.
- * A cell that only carries a style (no value, no formula) is not in the map.
+ * A cell that only carries a style (no value, no formula) is not in the map; a cell whose content could not be
+ * turned into a value (an error, text in a number cell) is, with `v` null.
  *
  * Throws XlsxError with code 'not-zip' (not an .xlsx at all), 'encrypted' (password-protected, or the old .xls
  * format), 'too-large' (the file, what it unpacks to, or its cell count is beyond the limits), 'no-workbook'

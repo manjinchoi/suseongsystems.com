@@ -626,13 +626,17 @@ function readMeta(value) {
   };
 }
 
+/**
+ * The eight header texts. A date that is not a real 'YYYY-MM-DD' is dropped instead of refusing the whole file:
+ * the quote then opens with an empty date, which the required-field check reports.
+ */
 function readHeader(value, ko, path) {
   const header = readRecord(value, sub(ko, '기본정보'), path) ?? {};
   const out = {};
   for (const field of HEADER_FIELDS) {
     out[field] = readText(header[field], sub(ko, LABELS.header[field]), `${path}.${field}`);
   }
-  if (out.date !== '' && !isIsoDate(out.date)) refuse(sub(ko, LABELS.header.date), `${path}.date`);
+  if (!isIsoDate(out.date)) out.date = '';
   return { ...out, ...extras(header, HEADER_FIELDS) };
 }
 
@@ -925,10 +929,11 @@ export function isQuoteFile(obj) {
  *   detail unit 1000, adjust label '조정', risk kind 'ours'). There is no default for the two rates, the adjust
  *   mode and unit, a row's kind, and the rev and snapshot of a revision.
  * - Plain values in text fields become text. Money, quantities and head counts must be whole numbers or null;
- *   listed values (status, kind, basis, units ...) must be in their list; true/false fields must be booleans;
- *   the quote date must be '' or a real 'YYYY-MM-DD'. Anything else is 'invalid'.
+ *   listed values (status, kind, basis, units ...) must be in their list; true/false fields must be booleans.
+ *   Anything else is 'invalid'.
  * - Repairs: a lump group is reduced to its first item row with quantity 1 and unit '식' (an empty row named
- *   after the group when it has none); a missing or repeated id is replaced by a new one.
+ *   after the group when it has none); a missing or repeated id is replaced by a new one; a quote date that is
+ *   not a real 'YYYY-MM-DD' becomes ''.
  * - Cost numbers are kept as written; unitCost is not recomputed from the parts.
  * - Keys this version does not know are kept at every level.
  * @param {*} obj  parsed JSON (or a quote object)

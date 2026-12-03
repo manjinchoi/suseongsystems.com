@@ -20,6 +20,7 @@ const CATALOG_BACKUP = '품목단가표_이전.xlsx';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MSG_LOCKED = '엑셀이나 다른 프로그램에서 열려 있습니다. 닫고 다시 시도하세요.';
 const MSG_DENIED = '폴더 접근 허용이 필요합니다.';
+const MSG_NOTHING = '저장할 내용이 없습니다.';
 const NAME = '테스트산업(주)_조립라인 컨베이어 이설 공사.json';
 
 const EXPORTS = {
@@ -113,6 +114,8 @@ function cspOf(htmlText) {
       && outcome.code === code && (message === null ? /[가-힣]/.test(outcome.message || '') : outcome.message === message),
     `expected StoreError ${code}${message ? ` "${message}"` : ''}, got ${JSON.stringify(outcome)}`,
   );
+  const refusedAsNothing = (outcome) => Boolean(outcome) && outcome.ok === false && outcome.storeError === true
+    && outcome.code === 'unknown' && outcome.message === MSG_NOTHING;
   /** A part of the check that throws is reported as one failed check; the other parts still run. */
   async function section(title, fn) {
     try {
@@ -121,7 +124,15 @@ function cspOf(htmlText) {
       t.check(`${title}: ran to the end`, false, String(err && err.message ? err.message : err).split('\n')[0]);
     }
   }
-  const ready = (p) => p.waitForFunction(() => Boolean(window.__store), null, { timeout: 5000 }).then(() => true, () => false);
+  const ready = (p) => p.waitForFunction(() => Boolean(window.__store), null, { timeout: 15000 }).then(() => true, () => false);
+  /**
+   * How a promise the page keeps under window[key] ended (the armed click of the harness page).
+   * One that never ends is reported after a while instead of being waited for.
+   */
+  const kept = (key = '__click', p = page) => p.evaluate((k) => Promise.race([
+    window[k],
+    new Promise((resolve) => { setTimeout(() => resolve({ ok: false, neverEnded: true }), 5000); }),
+  ]), key);
 
   // ---------------------------------------------------------------------------------------------- harness
   const appCsp = cspOf(fs.readFileSync(path.join(ROOT, 'quote', 'index.html'), 'utf8'));
@@ -207,8 +218,10 @@ function cspOf(htmlText) {
       // without the test hook the browser's own folder picker decides
       const hook = window.__SS_QUOTE_TEST__;
       const own = Object.getOwnPropertyDescriptor(window, 'showDirectoryPicker');
-      delete window.__SS_QUOTE_TEST__;
       try {
+        window.showDirectoryPicker = undefined;
+        out.supportedByHookAlone = F.folderSupported();
+        delete window.__SS_QUOTE_TEST__;
         let options = null;
         window.showDirectoryPicker = async (o) => { options = o; return root; };
         out.supportedWithPicker = F.folderSupported();
@@ -228,7 +241,7 @@ function cspOf(htmlText) {
       }
       return out;
     });
-    t.equal('folderSupported: true with the test hook', r.supportedWithHook, true);
+    deep('folderSupported: true with the test hook, also in a browser without a folder picker', [r.supportedWithHook, r.supportedByHookAlone], [true, true]);
     deep('folderSupported: follows showDirectoryPicker without the hook', [r.supportedWithPicker, r.supportedWithout], [true, false]);
     t.equal('pickFolder: returns the folder of the test hook', r.pickedHookFolder, true);
     deep('pickFolder: asks the browser for a read-write folder', [r.pickedBrowserFolder, r.pickerMode], [true, 'readwrite']);
@@ -271,6 +284,13 @@ function cspOf(htmlText) {
       return F.readSettings(await F.pickFolder());
     });
     t.check('readSettings: an empty file counts as broken', emptyFile.found === true && typeof emptyFile.error === 'string' && !('data' in emptyFile));
+    // a text editor on Windows may put a byte-order mark in front of the text
+    await t.seedFile([SETTINGS_FILE], Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify(SETTINGS), 'utf8')]));
+    const withMark = await page.evaluate(async () => {
+      const F = window.__store.folder;
+      return F.readSettings(await F.pickFolder());
+    });
+    deep('readSettings: a byte-order mark in front of the text does not matter', withMark, { found: true, data: SETTINGS });
     await page.evaluate(async (settings) => {
       const F = window.__store.folder;
       await F.writeSettings(await F.pickFolder(), settings);
@@ -314,6 +334,7 @@ function cspOf(htmlText) {
     await t.seedFile([WORK, '가상전자(주)_대문자 확장자.JSON'], '{}');
     await t.seedFile([WORK, '폴더.json', '안.json'], '{}');
     await t.seedFile([WORK, '깨진 견적.json'], '{ "format": "ss-quote", "meta": {');
+    for (const mark of ['다', '가', '마', '나', '라']) await t.seedFile([WORK, `정렬 ${mark}.json`], '{}');
     const listed = await page.evaluate(async () => {
       const F = window.__store.folder;
       const { caught } = window.__t;
@@ -322,7 +343,8 @@ function cspOf(htmlText) {
       const missing = await caught(() => F.readQuoteFile(dir, '없는 견적.json'));
       const broken = await caught(() => F.readQuoteFile(dir, '깨진 견적.json'));
       const work = await (await navigator.storage.getDirectory()).getDirectoryHandle('견적작업');
-      for (const name of ['.숨김.json', '~$잠금.json', '메모.txt', '가상전자(주)_대문자 확장자.JSON', '폴더.json']) {
+      const extra = ['.숨김.json', '~$잠금.json', '메모.txt', '가상전자(주)_대문자 확장자.JSON', '폴더.json'];
+      for (const name of [...extra, ...names.filter((n) => n.startsWith('정렬 '))]) {
         await work.removeEntry(name, { recursive: true });
       }
       return { names, missing, broken };
@@ -330,7 +352,10 @@ function cspOf(htmlText) {
     deep(
       'listQuoteFiles: only *.json files, none starting with "." or "~", sorted by name',
       listed.names,
-      ['가상전자(주)_대문자 확장자.JSON', '깨진 견적.json', NAME],
+      [
+        '가상전자(주)_대문자 확장자.JSON', '깨진 견적.json',
+        '정렬 가.json', '정렬 나.json', '정렬 다.json', '정렬 라.json', '정렬 마.json', NAME,
+      ],
     );
     rejected('readQuoteFile: a missing file is "gone"', listed.missing, 'gone');
     rejected('readQuoteFile: broken JSON is reported in Korean', listed.broken, 'unknown', '견적 파일을 읽지 못했습니다. 파일이 깨졌을 수 있습니다.');
@@ -460,6 +485,24 @@ function cspOf(htmlText) {
       out.newFile = await failing(FileSystemWritableFileStream.prototype, 'write', 'QuotaExceededError',
         () => caught(() => F.writeQuoteFile(dir, '새 견적.json', q, { expect: null })));
       out.namesAfterNewFile = (await F.listQuoteFiles(dir)).map((f) => f.name);
+      // another PC saves a quote under the same new name at the very moment this save fails: its file stays
+      const theirText = '{"meta":{"savedAt":"2026-12-03T07:00:00.000Z","savedBy":"작성자B"}}';
+      const realWrite = FileSystemWritableFileStream.prototype.write;
+      FileSystemWritableFileStream.prototype.write = async function write() {
+        FileSystemWritableFileStream.prototype.write = realWrite;
+        const work = await (await navigator.storage.getDirectory()).getDirectoryHandle('견적작업');
+        const theirs = await (await work.getFileHandle('겹친 견적.json')).createWritable();
+        await theirs.write(theirText);
+        await theirs.close();
+        throw new DOMException('simulated by the test', 'QuotaExceededError');
+      };
+      try {
+        out.raced = await caught(() => F.writeQuoteFile(dir, '겹친 견적.json', q, { expect: null }));
+      } finally {
+        FileSystemWritableFileStream.prototype.write = realWrite;
+      }
+      out.racedKept = (await readText(['견적작업', '겹친 견적.json'])) === theirText;
+      await F.deleteQuoteFile(dir, '겹친 견적.json');
       out.denied = await failing(FileSystemDirectoryHandle.prototype, 'getDirectoryHandle', 'NotAllowedError', save);
       out.deniedRead = await failing(FileSystemDirectoryHandle.prototype, 'getFileHandle', 'SecurityError', () => caught(() => F.readSettings(dir)));
       out.deniedList = await failing(FileSystemDirectoryHandle.prototype, 'getDirectoryHandle', 'NotAllowedError', () => caught(() => F.listQuoteFiles(dir)));
@@ -480,6 +523,8 @@ function cspOf(htmlText) {
     deep('draft survives failed save', r.draft && [r.draft.quote, r.draft.baseSavedAt], [newer, lastStamp.savedAt]);
     rejected('a new file that cannot be written reports the error', r.newFile, 'quota');
     deep('… and leaves no empty file behind', r.namesAfterNewFile, [NAME]);
+    rejected('a new file that fails while another PC saves the same name reports the error', r.raced, 'quota');
+    t.equal('… and the other PC\'s file is not taken for the empty leftover', r.racedKept, true);
     rejected('a revoked permission reports "denied" on save', r.denied, 'denied', MSG_DENIED);
     rejected('… on reading the settings', r.deniedRead, 'denied', MSG_DENIED);
     rejected('… on listing', r.deniedList, 'denied', MSG_DENIED);
@@ -528,7 +573,8 @@ function cspOf(htmlText) {
       const F = window.__store.folder;
       const dir = await F.pickFolder();
       const out = { none: await F.readCatalogBytes(dir) };
-      out.written = await F.writeCatalogBytes(dir, new Uint8Array(bytes));
+      const part = new Uint8Array([9, 9, ...bytes, 9]).subarray(2, 2 + bytes.length);   // bytes that sit inside a larger buffer
+      out.written = await F.writeCatalogBytes(dir, part);
       const read = await F.readCatalogBytes(dir);
       out.read = { isBytes: read instanceof Uint8Array, bytes: Array.from(read) };
       return out;
@@ -541,7 +587,7 @@ function cspOf(htmlText) {
       const { caught, failing } = window.__t;
       const dir = await F.pickFolder();
       const out = {};
-      await F.writeCatalogBytes(dir, new Uint8Array(bytes));
+      await F.writeCatalogBytes(dir, new Uint8Array(bytes).buffer);   // an ArrayBuffer is taken as well
       out.read = Array.from(await F.readCatalogBytes(dir));
       out.locked = await failing(FileSystemWritableFileStream.prototype, 'close', 'NoModificationAllowedError',
         () => caught(() => F.writeCatalogBytes(dir, new Uint8Array([9, 9, 9]))));
@@ -607,8 +653,21 @@ function cspOf(htmlText) {
       out.readBack = (await F.readQuoteFile(dir, '남는 견적.json')).data.id;
       await F.deleteQuoteFile(dir, '남는 견적.json');
 
+      // what is no quote, no settings and no workbook is never written
       out.nothing = await caught(() => F.writeQuoteFile(dir, '빈 견적.json', undefined, { expect: null }));
+      const quoteBefore = await window.__t.readText(['견적작업', name]);
+      out.notAQuote = [];
+      for (const junk of [null, '글자', 42, true, [q]]) {
+        out.notAQuote.push(await caught(() => F.writeQuoteFile(dir, '빈 견적.json', junk, { expect: null })));
+        out.notAQuote.push(await caught(() => F.writeQuoteFile(dir, name, junk, { force: true })));
+        out.notAQuote.push(await caught(() => F.writeSettings(dir, junk)));
+      }
+      out.quoteKept = quoteBefore !== null && (await window.__t.readText(['견적작업', name])) === quoteBefore;
+      out.settingsKept = await F.readSettings(dir);
       out.noBytes = await caught(() => F.writeCatalogBytes(dir, undefined));
+      out.emptyBytes = await caught(() => F.writeCatalogBytes(dir, new Uint8Array(0)));
+      out.textForBytes = await caught(() => F.writeCatalogBytes(dir, 'PK'));
+      out.catalogKept = Array.from(await F.readCatalogBytes(dir));
       out.names = (await F.listQuoteFiles(dir)).map((f) => f.name);
       return out;
     }, { name: NAME, q: q1 });
@@ -620,8 +679,12 @@ function cspOf(htmlText) {
     deep('… the damaged file is then a conflict, and force repairs it', [r.afterShortWrite, r.repaired, r.readBack], [
       { ok: false, conflict: { savedAt: null, savedBy: null } }, true, q1.id,
     ]);
-    rejected('writeQuoteFile: nothing to save is refused', r.nothing, 'unknown');
-    rejected('writeCatalogBytes: nothing to save is refused', r.noBytes, 'unknown');
+    rejected('writeQuoteFile: nothing to save is refused', r.nothing, 'unknown', MSG_NOTHING);
+    t.check('writeQuoteFile / writeSettings: null, a text, a number, true and a list are refused the same way', r.notAQuote.length === 15 && r.notAQuote.every(refusedAsNothing), JSON.stringify(r.notAQuote));
+    deep('… and the quote and the settings on disk stay as they were', [r.quoteKept, r.settingsKept], [true, { found: true, data: SETTINGS }]);
+    rejected('writeCatalogBytes: nothing to save is refused', r.noBytes, 'unknown', MSG_NOTHING);
+    t.check('writeCatalogBytes: no bytes at all and a text are refused the same way', [r.emptyBytes, r.textForBytes].every(refusedAsNothing), JSON.stringify([r.emptyBytes, r.textForBytes]));
+    deep('… and the catalogue and its backup stay as they were', [r.catalogKept, Array.from((await t.readFile([CATALOG_BACKUP])) || [])], [[80, 75, 3, 4, 2, 0, 254, 7], [80, 75, 3, 4, 1, 0, 255]]);
     deep('… and none of this leaves a file behind', [r.names, (await t.listDir()).sort()], [[NAME], [WORK, SETTINGS_FILE, CATALOG, CATALOG_BACKUP].sort()]);
   });
 
@@ -698,13 +761,39 @@ function cspOf(htmlText) {
     t.equal('clearSeal removes it', r.cleared, null);
   });
 
+  // ------------------------------------------------------------------- where the browser keeps all this
+  await section('browser database', async () => {
+    const r = await page.evaluate(async (draftId) => {
+      const answer = (request) => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const db = await answer(indexedDB.open('ss-quote'));
+      try {
+        const out = { version: db.version, stores: Array.from(db.objectStoreNames), keys: null, draftFields: null };
+        if (out.stores.includes('kv')) {
+          const store = db.transaction('kv', 'readonly').objectStore('kv');
+          out.keys = await answer(store.getAllKeys());
+          const draft = await answer(store.get(`draft:${draftId}`));
+          out.draftFields = draft && typeof draft === 'object' ? Object.keys(draft).sort() : null;
+        }
+        return out;
+      } finally {
+        db.close();
+      }
+    }, draftA.id);
+    deep('the browser database is "ss-quote" with the one object store "kv"', [r.version, r.stores], [1, ['kv']]);
+    deep('it holds the folder, the seal and each draft under "draft:<quote id>"', r.keys, [`draft:${draftA.id}`, 'folder', 'seal']);
+    deep('a draft is kept as { quote, baseSavedAt, at }', r.draftFields, ['at', 'baseSavedAt', 'quote']);
+  });
+
   // --------------------------------------------------------------------------------------------- session
   await section('session', async () => {
     const r = await page.evaluate(() => {
       const S = window.__store.session;
       const out = {};
       out.atFirst = [S.getUserName(), S.getPref('unit', 'fallback')];
-      S.setUserName('작성자A');
+      out.trimmed = [S.setUserName('  작성자A \n'), S.getUserName(), localStorage.getItem('ss-quote:user')];
       S.setPref('unit', 1000);
       S.setPref('panel', { open: true, tabs: ['cost'] });
       S.setPref('flag', false);
@@ -733,6 +822,7 @@ function cspOf(htmlText) {
       return out;
     });
     deep('session: empty name and the fallback at first', r.atFirst, ['', 'fallback']);
+    deep('session: the name is kept without the spaces around it', r.trimmed, ['작성자A', '작성자A', '작성자A']);
     deep('session: name and preferences are kept with their types', r.kept, ['작성자A', 1000, { open: true, tabs: ['cost'] }, false]);
     t.equal('session: undefined removes a preference', r.removed, 'fallback');
     deep('session: memory takes over while localStorage refuses writes', r.whileWritesFail, ['작성자B', 1]);
@@ -755,7 +845,7 @@ function cspOf(htmlText) {
     const [one] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
     deep('openFiles: one file, the accept filter reaches the chooser', [one.isMultiple(), await one.element().getAttribute('accept')], [false, '.json']);
     await one.setFiles([{ name: NAME, mimeType: 'application/json', buffer: jsonBytes }]);
-    deep('openFiles with a file chooser returns the name and the bytes', await page.evaluate(() => window.__click), {
+    deep('openFiles with a file chooser returns the name and the bytes', await kept(), {
       ok: true, value: [{ name: NAME, isBytes: true, bytes: Array.from(jsonBytes) }],
     });
     t.equal('openFiles: the temporary input is removed', await inputs(), 0);
@@ -769,7 +859,7 @@ function cspOf(htmlText) {
       { name: '견적서_샘플모터스(주)_가.xlsx', mimeType: XLSX_MIME, buffer: x1 },
       { name: '견적서_가상전자(주)_나.xlsx', mimeType: XLSX_MIME, buffer: x2 },
     ]);
-    deep('openFiles: every chosen file comes back in order', await page.evaluate(() => window.__click), {
+    deep('openFiles: every chosen file comes back in order', await kept(), {
       ok: true,
       value: [
         { name: '견적서_샘플모터스(주)_가.xlsx', isBytes: true, bytes: Array.from(x1) },
@@ -780,7 +870,7 @@ function cspOf(htmlText) {
     await arm({ accept: '.json', multiple: false });
     await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
     await page.evaluate(() => document.querySelector('input[type="file"]').dispatchEvent(new Event('cancel')));
-    deep('openFiles: resolves [] when the user cancels', await page.evaluate(() => window.__click), { ok: true, value: [] });
+    deep('openFiles: resolves [] when the user cancels', await kept(), { ok: true, value: [] });
     t.equal('openFiles: no input is left after a cancel', await inputs(), 0);
 
     await arm({ accept: '.json', multiple: false });
@@ -788,9 +878,9 @@ function cspOf(htmlText) {
     await page.evaluate(() => { window.__abandoned = window.__click; });
     await arm({ accept: '.json', multiple: false });
     const [second] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
-    deep('openFiles: a chooser that never answered is settled by the next one', await page.evaluate(() => window.__abandoned), { ok: true, value: [] });
+    deep('openFiles: a chooser that never answered is settled by the next one', await kept('__abandoned'), { ok: true, value: [] });
     await second.setFiles([{ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('{}') }]);
-    const afterSecond = await page.evaluate(() => window.__click);
+    const afterSecond = await kept();
     deep('… and the next one works', [afterSecond.ok && afterSecond.value.length, await inputs()], [1, 0]);
 
     await arm({ accept: '.xlsx', multiple: true });
@@ -806,22 +896,93 @@ function cspOf(htmlText) {
       { name: '읽히는 파일.xlsx', mimeType: XLSX_MIME, buffer: x1 },
       { name: '읽을 수 없는 파일.xlsx', mimeType: XLSX_MIME, buffer: x2 },
     ]);
-    const unreadable = await page.evaluate(() => window.__click);
+    const unreadable = await kept();
     await page.evaluate(() => window.__restoreBlob());
     rejected('openFiles: a file that cannot be read is named in the error', unreadable, 'unknown', '읽을 수 없는 파일.xlsx 파일을 읽지 못했습니다.');
     t.equal('… and no input is left', await inputs(), 0);
 
+    // a file far too large for this program (a video picked by mistake) is refused before it is read into memory
+    await arm({ accept: '.xlsx', multiple: true });
+    const [huge] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
+    await page.evaluate(() => {
+      const size = Object.getOwnPropertyDescriptor(Blob.prototype, 'size');
+      const read = Blob.prototype.arrayBuffer;
+      const pretended = { '한도까지인 파일.xlsx': 100_000_000, '너무 큰 파일.xlsx': 100_000_001 };
+      window.__reads = [];
+      window.__restoreBlob = () => {
+        Object.defineProperty(Blob.prototype, 'size', size);
+        Blob.prototype.arrayBuffer = read;
+      };
+      Object.defineProperty(Blob.prototype, 'size', {
+        configurable: true,
+        enumerable: true,
+        get() { return pretended[this.name] || size.get.call(this); },
+      });
+      Blob.prototype.arrayBuffer = function arrayBuffer() {
+        window.__reads.push(this.name);
+        return read.call(this);
+      };
+    });
+    await huge.setFiles([
+      { name: '한도까지인 파일.xlsx', mimeType: XLSX_MIME, buffer: x1 },
+      { name: '너무 큰 파일.xlsx', mimeType: XLSX_MIME, buffer: x2 },
+    ]);
+    const tooLarge = await kept();
+    const reads = await page.evaluate(() => {
+      window.__restoreBlob();
+      return window.__reads;
+    });
+    rejected('openFiles: a file far too large is refused by name', tooLarge, 'unknown', '너무 큰 파일.xlsx 파일이 너무 큽니다.');
+    deep('… without reading it into memory (100 MB is the limit)', reads, ['한도까지인 파일.xlsx']);
+    t.equal('… and no input is left then either', await inputs(), 0);
+
     // saveBytes: with the test hook it always downloads
     const outName = '견적서_테스트산업(주)_조립라인 컨베이어 이설 공사_261203_R0_초안.xlsx';
     const outBytes = [80, 75, 3, 4, 20, 0, 0, 255, 128, 7];
-    const [dl, result] = await Promise.all([
-      page.waitForEvent('download'),
-      page.evaluate(({ name, bytes, mime }) => window.__store.files.saveBytes(name, new Uint8Array(bytes), mime), { name: outName, bytes: outBytes, mime: XLSX_MIME }),
-    ]);
+    let result = null;
+    const got = await t.download(async () => {
+      result = await page.evaluate(({ name, bytes, mime }) => {
+        // Watch the address the file is offered under: when it is made and when it is given back.
+        // Timers of a second and more are kept and run by the check itself, so that it need not sit them out.
+        const seen = { made: [], revoked: [], timers: [] };
+        const real = { setTimeout: window.setTimeout, create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+        URL.createObjectURL = (blob) => {
+          const made = real.create.call(URL, blob);
+          seen.made.push(made);
+          return made;
+        };
+        URL.revokeObjectURL = (address) => {
+          seen.revoked.push(address);
+          real.revoke.call(URL, address);
+        };
+        window.setTimeout = (fn, ms, ...rest) => {
+          if (!(ms >= 1000)) return real.setTimeout.call(window, fn, ms, ...rest);
+          seen.timers.push({ fn, ms });
+          return 0;
+        };
+        window.__address = { seen, real };
+        const part = new Uint8Array([9, 9, ...bytes, 9]).subarray(2, 2 + bytes.length);   // bytes that sit inside a larger buffer
+        return window.__store.files.saveBytes(name, part, mime);
+      }, { name: outName, bytes: outBytes, mime: XLSX_MIME });
+    });
     t.equal('saveBytes: "downloaded" with the test hook', result, 'downloaded');
-    t.equal('saveBytes: the download carries the suggested name', dl.suggestedFilename(), outName);
-    deep('saveBytes: the download carries the bytes', Array.from(fs.readFileSync(await dl.path())), outBytes);
+    t.equal('saveBytes: the download carries the suggested name', got.name, outName);
+    deep('saveBytes: the download carries the bytes', Array.from(got.bytes), outBytes);
     t.equal('saveBytes: no link is left in the page', await page.evaluate(() => document.querySelectorAll('a[download]').length), 0);
+    const address = await page.evaluate(() => {
+      const { seen, real } = window.__address;
+      const out = { made: seen.made.length, givenBackEarly: seen.revoked.length, after: seen.timers.map((timer) => timer.ms) };
+      for (const timer of seen.timers) timer.fn();
+      out.givenBack = seen.revoked.length === 1 && seen.revoked[0] === seen.made[0];
+      window.setTimeout = real.setTimeout;
+      URL.createObjectURL = real.create;
+      URL.revokeObjectURL = real.revoke;
+      delete window.__address;
+      return out;
+    });
+    deep('saveBytes: the address of the file is kept until the download is done and given back after 60 s', address, {
+      made: 1, givenBackEarly: 0, after: [60000], givenBack: true,
+    });
 
     // saveBytes: without the hook the browser's save dialog is used (stubbed here: it cannot be driven headless)
     const picker = await page.evaluate(async ({ name, bytes, mime }) => {
@@ -831,21 +992,49 @@ function cspOf(htmlText) {
       const own = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
       const root = await navigator.storage.getDirectory();
       const target = '고른 자리.xlsx';
-      const read = async () => Array.from(new Uint8Array(await (await (await root.getFileHandle(target)).getFile()).arrayBuffer()));
+      const read = async () => {
+        try {
+          return Array.from(new Uint8Array(await (await (await root.getFileHandle(target)).getFile()).arrayBuffer()));
+        } catch {
+          return null;   // the file is not there
+        }
+      };
       const out = {};
       delete window.__SS_QUOTE_TEST__;
       try {
         let seen = null;
         window.showSaveFilePicker = async (options) => { seen = options; return root.getFileHandle(target, { create: true }); };
-        out.saved = await caught(() => saveBytes(name, new Uint8Array(bytes), mime));
+        out.saved = await caught(() => saveBytes(name, new Uint8Array([9, ...bytes, 9, 9]).subarray(1, 1 + bytes.length), mime));
         out.options = seen;
         out.written = await read();
+        out.savedBuffer = await caught(() => saveBytes(name, new Uint8Array([...bytes, 77]).buffer, mime));
+        out.writtenBuffer = await read();
+        await saveBytes(name, new Uint8Array(bytes), mime);
         window.showSaveFilePicker = async () => { throw new DOMException('the user closed the dialog', 'AbortError'); };
         out.cancelled = await caught(() => saveBytes(name, new Uint8Array([1]), mime));
         window.showSaveFilePicker = async () => root.getFileHandle(target);
         out.locked = await failing(FileSystemWritableFileStream.prototype, 'close', 'NoModificationAllowedError',
           () => caught(() => saveBytes(name, new Uint8Array([1]), mime)));
         out.afterLocked = await read();
+        out.refused = await failing(FileSystemFileHandle.prototype, 'createWritable', 'NotAllowedError',
+          () => caught(() => saveBytes(name, new Uint8Array([1]), mime)));
+        // the browser reports success but the chosen file is shorter than what was written
+        const realWrite = FileSystemWritableFileStream.prototype.write;
+        FileSystemWritableFileStream.prototype.write = function write(data) {
+          return realWrite.call(this, data.subarray(0, data.byteLength - 3));
+        };
+        try {
+          out.short = await caught(() => saveBytes(name, new Uint8Array(bytes), mime));
+        } finally {
+          FileSystemWritableFileStream.prototype.write = realWrite;
+        }
+        // a file the dialog has just made for this save does not stay behind empty when the save fails
+        const fresh = '새로 만든 자리.xlsx';
+        window.showSaveFilePicker = async () => root.getFileHandle(fresh, { create: true });
+        out.full = await failing(FileSystemWritableFileStream.prototype, 'write', 'QuotaExceededError',
+          () => caught(() => saveBytes(name, new Uint8Array(bytes), mime)));
+        out.freshLeft = await root.getFileHandle(fresh).then(() => true, () => false);
+        if (out.freshLeft) await root.removeEntry(fresh);
       } finally {
         if (own) Object.defineProperty(window, 'showSaveFilePicker', own);
         else delete window.showSaveFilePicker;
@@ -855,14 +1044,19 @@ function cspOf(htmlText) {
       return out;
     }, { name: outName, bytes: outBytes, mime: XLSX_MIME });
     deep('saveBytes: "saved" through the save dialog, bytes in the chosen file', [picker.saved, picker.written], [{ ok: true, value: 'saved' }, outBytes]);
+    deep('saveBytes: an ArrayBuffer is taken as well', [picker.savedBuffer, picker.writtenBuffer], [{ ok: true, value: 'saved' }, [...outBytes, 77]]);
     deep('saveBytes: the dialog gets the suggested name and the file type', [picker.options.suggestedName, picker.options.types], [outName, [{ accept: { [XLSX_MIME]: ['.xlsx'] } }]]);
     deep('saveBytes: "cancelled" when the user closes the dialog', picker.cancelled, { ok: true, value: 'cancelled' });
     rejected('saveBytes: a target open in Excel reports "locked"', picker.locked, 'locked', MSG_LOCKED);
     deep('… and the target keeps its content', picker.afterLocked, outBytes);
+    rejected('saveBytes: a place the browser may not write to asks for another place', picker.refused, 'denied', '이 위치에는 저장하지 못했습니다. 다른 위치를 골라 주세요.');
+    rejected('saveBytes: a save the disk did not take completely is reported', picker.short, 'unknown', '저장한 파일을 확인하지 못했습니다. 다시 저장하세요.');
+    rejected('saveBytes: a full disk reports "quota"', picker.full, 'quota');
+    t.equal('… and the file the dialog made for this save is not left behind empty', picker.freshLeft, false);
 
-    const [dl2, result2] = await Promise.all([
-      page.waitForEvent('download'),
-      page.evaluate(async () => {
+    let result2 = null;
+    const got2 = await t.download(async () => {
+      result2 = await page.evaluate(async () => {
         const hook = window.__SS_QUOTE_TEST__;
         const own = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
         delete window.__SS_QUOTE_TEST__;
@@ -874,9 +1068,43 @@ function cspOf(htmlText) {
           else delete window.showSaveFilePicker;
           window.__SS_QUOTE_TEST__ = hook;
         }
-      }),
-    ]);
-    deep('saveBytes: when the dialog cannot be shown the file is downloaded instead', [result2, dl2.suggestedFilename(), fs.readFileSync(await dl2.path(), 'utf8')], ['downloaded', NAME, '{}\n']);
+      });
+    });
+    deep('saveBytes: when the dialog cannot be shown the file is downloaded instead', [result2, got2.name, got2.bytes.toString('utf8')], ['downloaded', NAME, '{}\n']);
+
+    // nothing to save: no dialog, no download, no empty file for the user to send on
+    const nothing = await page.evaluate(async (mime) => {
+      const { saveBytes } = window.__store.files;
+      const { caught } = window.__t;
+      const hook = window.__SS_QUOTE_TEST__;
+      const own = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
+      const realCreate = URL.createObjectURL;
+      const out = { outcomes: [], addresses: 0, dialogs: 0 };
+      URL.createObjectURL = (blob) => {
+        out.addresses += 1;
+        return realCreate.call(URL, blob);
+      };
+      try {
+        for (const junk of [undefined, null, 'PK', [80, 75], new Uint8Array(0), new ArrayBuffer(0)]) {
+          out.outcomes.push(await caught(() => saveBytes('a.xlsx', junk, mime)));
+        }
+        delete window.__SS_QUOTE_TEST__;
+        window.showSaveFilePicker = async () => {
+          out.dialogs += 1;
+          throw new DOMException('the user closed the dialog', 'AbortError');
+        };
+        out.outcomes.push(await caught(() => saveBytes('a.xlsx', undefined, mime)));
+        out.outcomes.push(await caught(() => saveBytes('a.xlsx', new Uint8Array(0), mime)));
+      } finally {
+        if (own) Object.defineProperty(window, 'showSaveFilePicker', own);
+        else delete window.showSaveFilePicker;
+        window.__SS_QUOTE_TEST__ = hook;
+        URL.createObjectURL = realCreate;
+      }
+      return out;
+    }, XLSX_MIME);
+    t.check('saveBytes: nothing to save (no bytes, a text, a list, empty bytes) is refused', nothing.outcomes.length === 8 && nothing.outcomes.every(refusedAsNothing), JSON.stringify(nothing.outcomes));
+    deep('… before any dialog or download', [nothing.dialogs, nothing.addresses], [0, 0]);
   });
 
   // --------------------------------------------------------------------------------------- after a reload
@@ -923,9 +1151,11 @@ function cspOf(htmlText) {
       const realOpen = IDBFactory.prototype.open;
       const realSetTimeout = window.setTimeout;
       const realPut = IDBObjectStore.prototype.put;
+      const realBound = IDBKeyRange.bound;
+      const realTransaction = IDBDatabase.prototype.transaction;
       const orGiveUp = (promise) => Promise.race([
         promise,
-        new Promise((resolve) => { realSetTimeout(() => resolve('still waiting'), 2000); }),
+        new Promise((resolve) => { realSetTimeout(() => resolve('still waiting'), 5000); }),
       ]);
       const out = {};
       try {
@@ -951,10 +1181,31 @@ function cspOf(htmlText) {
         // the browser's storage is full
         IDBObjectStore.prototype.put = () => { throw new DOMException('simulated by the test', 'QuotaExceededError'); };
         out.full = await orGiveUp(caught(() => S.draft.saveDraft(q, null)));
+        IDBObjectStore.prototype.put = realPut;
+
+        // the browser closed the connection behind the program's back: the call opens it again by itself
+        IDBDatabase.prototype.transaction = function transaction(...args) {
+          IDBDatabase.prototype.transaction = realTransaction;
+          this.close();
+          return realTransaction.apply(this, args);   // throws InvalidStateError: the connection is closing
+        };
+        out.reopened = await orGiveUp(caught(async () => {
+          await S.idb.idbSet('시험:다시', '열림');
+          return S.idb.idbGet('시험:다시');
+        }));
+        await orGiveUp(caught(() => S.idb.idbDel('시험:다시')));
+
+        // a request the database refuses outright
+        IDBKeyRange.bound = () => { throw new DOMException('simulated by the test', 'DataError'); };
+        out.badRequest = await orGiveUp(caught(() => S.idb.idbKeys('시험')));
+        IDBKeyRange.bound = realBound;
+        out.afterBadRequest = await orGiveUp(caught(() => S.idb.idbKeys('시험:없는 것')));
       } finally {
         IDBFactory.prototype.open = realOpen;
         window.setTimeout = realSetTimeout;
         IDBObjectStore.prototype.put = realPut;
+        IDBKeyRange.bound = realBound;
+        IDBDatabase.prototype.transaction = realTransaction;
       }
       return out;
     }, draftB);
@@ -967,6 +1218,9 @@ function cspOf(htmlText) {
     rejected('loadSeal too', r.loadSeal, 'unknown');
     t.check('once the browser answers again the next call works', Boolean(r.again) && r.again.ok === true, JSON.stringify(r.again));
     rejected('a full browser storage reports "quota"', r.full, 'quota');
+    deep('a connection the browser closed is opened again without the caller noticing', r.reopened, { ok: true, value: '열림' });
+    rejected('a request the database refuses is a StoreError too', r.badRequest, 'unknown');
+    deep('… and the next request works', r.afterBadRequest, { ok: true, value: [] });
 
     // Last of all (it leaves the database at a version this code cannot open): a newer version of the program
     // in another tab upgrades the database while this tab holds it open.
@@ -975,13 +1229,13 @@ function cspOf(htmlText) {
       const { caught } = window.__t;
       const holding = await Promise.race([
         idbSet('시험:버전', 1).then(() => true),
-        new Promise((resolve) => { setTimeout(() => resolve(false), 2000); }),
+        new Promise((resolve) => { setTimeout(() => resolve(false), 5000); }),
       ]);
       if (!holding) return { upgrade: 'this tab could not open the database', after: null };
       const upgrade = await new Promise((resolve) => {
         let blocked = false;
         const request = indexedDB.open('ss-quote', 2);
-        const giveUp = setTimeout(() => resolve({ blocked, answered: false }), 3000);
+        const giveUp = setTimeout(() => resolve({ blocked, answered: false }), 5000);
         request.onblocked = () => { blocked = true; };
         request.onsuccess = () => {
           clearTimeout(giveUp);

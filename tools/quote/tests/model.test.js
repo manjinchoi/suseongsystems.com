@@ -80,8 +80,8 @@ function richQuote() {
   q.groups[1].rows[1].recheck = true;
   q.groups[1].rows[2].basis = 'assumed';
   q.groups[1].rows[2].cost = {
-    unitCost: 745000,
-    parts: { material: 300000, machining: 400000, purchased: 0, assembly: 45000, outsourced: 0, expense: null },
+    unitCost: 755000,
+    parts: { material: 300000, machining: 410000, purchased: 0, assembly: 45000, outsourced: 0, expense: null },
   };
   q.groups[1].rows[2].ref = { kind: '', memo: '' };
   q.groups[1].rows.push({ id: 'n1', kind: 'note', text: '도장 색상은 협의 후 결정' });
@@ -354,7 +354,7 @@ test('normaliseSettings fills every missing key from the defaults', () => {
   const blank = defaultSettings({ name: '', ceo: '', address: '', tel: '', fax: '' });
   assert.deepEqual(normaliseSettings({ format: 'ss-quote-settings' }), { ok: true, settings: blank });
   assert.deepEqual(
-    normaliseSettings({ format: 'ss-quote-settings', version: 1, company: null, rates: 5, defaults: [] }),
+    normaliseSettings({ format: 'ss-quote-settings', version: 1, company: null, rates: 3, defaults: [] }),
     { ok: true, settings: blank },
   );
 
@@ -838,7 +838,7 @@ test('normaliseQuote fills partly written check, risk and import records', () =>
 });
 
 test('normaliseQuote keeps cost numbers as written (it does not recompute the unit cost from the parts)', () => {
-  const parts = { material: 300000, machining: 400000, purchased: 0, assembly: 45000, outsourced: 0, expense: 0 };
+  const parts = { material: 300000, machining: 410000, purchased: 0, assembly: 45000, outsourced: 0, expense: 0 };
   const r = q1With((q) => {
     q.groups[1].rows[0].cost = { unitCost: null, parts };
     q.groups[1].rows[1].cost = { unitCost: 4900000, parts: null };
@@ -1027,7 +1027,10 @@ test('normaliseQuote writes minus zero as zero in every number field', () => {
   assert.deepEqual(minusZeros, []);
   const md = r.quote.groups[0].rows[0];
   const item = r.quote.groups[1].rows[0];
-  assert.deepEqual([md.people, md.daysMilli, md.price, item.qtyMilli, item.price, item.cost.unitCost], [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(
+    [md.people, md.daysMilli, md.price, item.qtyMilli, item.price, item.cost.unitCost],
+    [0, 0, 0, 0, 0, 0],
+  );
   assert.deepEqual(Object.values(item.cost.parts), COST_PART_KEYS.map(() => 0));
   assert.deepEqual([r.quote.pricing.mgmtRate, r.quote.pricing.profitRate, r.quote.meta.rev], [0, 0, 0]);
 });
@@ -1191,15 +1194,21 @@ test('rates and the adjust rule have no default: a quote without them is invalid
   assertInvalid(normaliseQuote({ format: 'ss-quote', version: 1 }), 'pricing');
 });
 
-test('the quote date is empty or a real calendar date', () => {
+test('the quote date is a real calendar date or empty: a date that cannot be read is dropped, the file opens', () => {
   for (const date of ['', '2026-12-03', '2024-02-29']) {
     assert.equal(q1With((q) => { q.header.date = date; }).quote.header.date, date);
   }
   assert.equal(q1With((q) => { q.header.date = null; }).quote.header.date, '');
   const notDates = [
-    '2026-02-31', '2026/12/03', '2026.12.03', '2026년 12월 3일', ' 2026-12-03', '26-12-03', 20261203, 46359,
+    '2026-02-31', '2026/12/03', '2026.12.03', '2026년 12월 3일', ' 2026-12-03', '26-12-03', '20261-12-03',
+    20261203, 46359, true,
   ];
   for (const date of notDates) {
+    const r = q1With((q) => { q.header.date = date; });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.quote, { ...sampleQuote(), header: { ...sampleQuote().header, date: '' } });
+  }
+  for (const date of [{}, ['2026-12-03']]) {
     assertInvalid(q1With((q) => { q.header.date = date; }), 'header.date', /견적일/);
   }
 });
@@ -1276,7 +1285,9 @@ test('text fields that hold a list or a record are invalid', () => {
     [(q, v) => { q.id = v; }, 'id'],
   ];
   for (const [set, path, words] of places) {
-    for (const bad of [{}, ['x'], { toString: 1 }]) assertInvalid(q1With((q) => set(q, bad)), path, words);
+    for (const bad of [{}, ['x'], { toString: 1 }, 10n, Symbol('x'), () => 'x']) {
+      assertInvalid(q1With((q) => set(q, bad)), path, words);
+    }
   }
 });
 
@@ -1290,8 +1301,10 @@ test('history and import records are checked like the rest', () => {
     'revisions[0].snapshot.groups[1].rows[0].price', /확정 기록 1번.*2번 그룹 1번째 행.*단가/);
   assertInvalid(withHistory((q) => { q.revisions[1].snapshot.pricing.adjust.mode = 'up'; }),
     'revisions[1].snapshot.pricing.adjust.mode', /확정 기록 2번/);
-  assertInvalid(withHistory((q) => { q.revisions[1].snapshot.header.date = 'x'; }),
-    'revisions[1].snapshot.header.date', /견적일/);
+  assertInvalid(withHistory((q) => { q.revisions[1].snapshot.header.date = ['x']; }),
+    'revisions[1].snapshot.header.date', /확정 기록 2번.*견적일/);
+  const oddDate = withHistory((q) => { q.revisions[1].snapshot.header.date = 'x'; });
+  assert.equal(oddDate.quote.revisions[1].snapshot.header.date, '');
   assertInvalid(withHistory((q) => { delete q.revisions[0].snapshot; }), 'revisions[0].snapshot', /확정 기록 1번/);
   assertInvalid(withHistory((q) => { q.revisions[0].snapshot = 'x'; }), 'revisions[0].snapshot');
   assertInvalid(withHistory((q) => { delete q.revisions[0].snapshot.pricing; }), 'revisions[0].snapshot.pricing');
@@ -1457,8 +1470,9 @@ test('sourceLabelOf leaves out what the quote does not have', () => {
 });
 
 test('copyQuoteAsNew needs a quote', () => {
-  for (const junk of [null, undefined, [], 'q1', 5]) {
-    assert.throws(() => copyQuoteAsNew(junk, { userName: '작성자' }), { name: 'TypeError', message: /a quote is required/ });
+  const refusal = { name: 'TypeError', message: /a quote is required/ };
+  for (const junk of [null, undefined, [], 'q1', 12]) {
+    assert.throws(() => copyQuoteAsNew(junk, { userName: '작성자' }), refusal);
   }
 });
 
@@ -1517,6 +1531,7 @@ test('normaliseText: NFC, trimmed, inner whitespace collapsed', () => {
   assert.equal(normaliseText(null), '');
   assert.equal(normaliseText(undefined), '');
   assert.equal(normaliseText(12), '12');
+  for (const junk of [{}, ['a'], 10n, Symbol('x'), () => 'a']) assert.equal(normaliseText(junk), '');
 });
 
 test('matchKey: the same item whatever the spacing and letter case', () => {

@@ -62,7 +62,7 @@ function addAttribute(attrs, qualifiedName, rawValue) {
   }
   if (qualifiedName.startsWith('xmlns:')) return;
   const name = qualifiedName.slice(colon + 1);
-  if (!Object.hasOwn(attrs, name)) attrs[name] = decodeEntities(rawValue);
+  if (!Object.prototype.hasOwnProperty.call(attrs, name)) attrs[name] = decodeEntities(rawValue);
 }
 
 /**

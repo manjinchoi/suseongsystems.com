@@ -7,10 +7,10 @@ import { html, render, useReducer, useState } from '../../../quote/js/vendor/ui.
 import { formatInt, parseMoney } from '../../../quote/js/core/num.js';
 import {
   Banner, Button, Checkbox, Count, Dialog, Empty, Field, Mark, Money, NumberInput, Select, Tabs, Tag, TextArea,
-  TextInput, Toasts, commitPendingInput, isComposing,
+  TextInput, Toasts, commitPendingInput, hasPendingInput, isComposing,
 } from '../../../quote/js/ui/widgets.js';
 
-const kit = { events: [], commitPendingInput, isComposing };
+const kit = { events: [], commitPendingInput, hasPendingInput, isComposing };
 window.__kit = kit;
 
 /** Records one callback: ['name.commit', '샘플모터스(주)']. */
@@ -29,6 +29,11 @@ const ADJUST_UNITS = [
   { value: 10000, label: '만원' },
   { value: 100000, label: '십만원' },
   { value: 1000000, label: '백만원' },
+];
+const PAYMENTS = [
+  { value: '', label: '고르세요' },
+  { value: 'cash', label: '현금' },
+  { value: 'note', label: '어음' },
 ];
 const BASIS = [
   { value: 'confirmed', label: '확인' },
@@ -148,6 +153,7 @@ function Inputs() {
           <div style=${NARROW}>
             <div class="ui-row">
               <${NumberInput} value="3" size="sm" ariaLabel="관리비 요율" data-kit="rate-sm" />
+              <${NumberInput} value="7" size="sm" align="center" ariaLabel="기업이윤 요율" data-kit="profit-sm" />
               <${TextInput} value="2인 5일" size="sm" ariaLabel="사양" data-kit="spec-sm" />
             </div>
           </div>
@@ -169,6 +175,9 @@ function Inputs() {
           <//>
           <${Field} label="납기" hint="쓸 수 없는 목록">
             <${Select} value="식" options=${UNITS} disabled data-kit="unit-off" />
+          <//>
+          <${Field} label="결제 조건" required error="하나를 골라 주세요">
+            <${Select} value="" options=${PAYMENTS} data-kit="payment" />
           <//>
           <div class="ui-row">
             <${Select} value="EA" options=${UNITS} size="sm" ariaLabel="단위" data-kit="unit-sm" />
@@ -228,6 +237,7 @@ function Marks() {
         <${Tag} kind="ok">확정<//>
         <${Tag} kind="brand">가져옴<//>
         <${Tag} kind="danger">원가 이하<//>
+        <${Tag} dashed>가정<//>
         <${Count}>12<//>
         <${Count} kind="brand">3<//>
         <${Count} kind="ok">8<//>
@@ -327,6 +337,7 @@ let toastSeq = 0;
 
 function Overlays() {
   const [open, setOpen] = useState(null);
+  const [asking, setAsking] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [target, setTarget] = useState('19,000,000');
   const [project, setProject] = useState('조립라인 컨베이어 이설 공사');
@@ -344,7 +355,12 @@ function Overlays() {
     log('dialog.close', how);
     setOpen(null);
   };
+  const answer = (how) => {
+    log('ask.close', how);
+    setAsking(false);
+  };
   kit.addToast = addToast;
+  kit.clearToasts = () => setToasts([]);
 
   const copyFooter = html`
     <${Button} data-kit="dialog-cancel" onClick=${() => close('cancel')}>취소<//>
@@ -372,6 +388,9 @@ function Overlays() {
           알림: 되돌리기
         <//>
         <${Button} data-kit="toast-brief" onClick=${() => addToast('ok', '곧 사라지는 알림', { duration: 300 })}>알림: 짧게<//>
+        <${Button} data-kit="toast-held" onClick=${() => addToast('ok', '마우스를 올리면 머무는 알림', { duration: 1200 })}>
+          알림: 머물기
+        <//>
       </div>
 
       ${open === 'copy' && html`
@@ -387,6 +406,7 @@ function Overlays() {
               <${Button} size="sm" data-kit="dialog-toast" onClick=${() => addToast('error', '같은 이름의 견적이 있습니다')}>
                 알림 띄우기
               <//>
+              <${Button} size="sm" data-kit="dialog-ask" onClick=${() => setAsking(true)}>한 번 더 묻기<//>
             </div>
           </div>
         <//>`}
@@ -405,6 +425,13 @@ function Overlays() {
         <${Dialog} title="확정했습니다" onClose=${() => close('dismiss')} footer=${html`
           <${Button} kind="primary" data-kit="text-ok" onClick=${() => close('ok')}>확인<//>`}>
           <p>R0으로 확정했습니다.</p>
+        <//>`}
+
+      ${asking && html`
+        <${Dialog} title="같은 이름으로 만들까요?" onClose=${() => answer('dismiss')} footer=${html`
+          <${Button} data-kit="ask-no" onClick=${() => answer('no')}>아니요<//>
+          <${Button} kind="primary" data-kit="ask-yes" onClick=${() => answer('yes')}>만들기<//>`}>
+          <p>목록에 같은 공사명이 두 번 보이게 됩니다.</p>
         <//>`}
 
       <${Toasts} items=${toasts} onDismiss=${dismiss} />

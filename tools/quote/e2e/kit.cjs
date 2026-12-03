@@ -2,8 +2,9 @@
 //   node tools/quote/e2e/kit.cjs
 // Opens the harness page kit.html (every widget in every kind and state), checks the looks that the design
 // system fixes (font, colours, sizes, focus ring) and the behaviour the screens rely on (commit rules of the
-// text fields, Korean input method safety, dialog focus, tab keys, toasts), and saves screenshots to
-// tools/quote/out/ (kit.png, kit-dialog.png, kit-narrow.png). All data on the page is invented.
+// text fields, Korean input method safety, dialog focus, tab keys, toasts), and saves pictures to
+// tools/quote/out/: kit.png and kit-narrow.png (whole page, 1440 and 360 px wide), kit-dialog.png,
+// kit-toasts.png and kit-narrow-dialog.png (the window as the user sees it). All data on the page is invented.
 const fs = require('node:fs');
 const path = require('node:path');
 const { launch, ROOT } = require('./lib.cjs');
@@ -45,8 +46,11 @@ function staticChecks(t) {
   const css = read('quote/css/app.css');
   const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const urls = [...bare.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1]);
-  t.check('css: the only files it loads are the three fonts of this site', urls.length === 3
-    && urls.every((u) => /^\/fonts\/Pretendard-(Regular|SemiBold|Bold)\.subset\.woff2$/.test(u)), urls.join(' '));
+  const fonts = urls.filter((u) => /\.(woff2?|ttf|otf)$/i.test(u));
+  t.check('css: the fonts are the three Pretendard files of this site', fonts.length === 3 && new Set(fonts).size === 3
+    && fonts.every((u) => /^\/fonts\/Pretendard-(Regular|SemiBold|Bold)\.subset\.woff2$/.test(u)), fonts.join(' '));
+  const elsewhere = urls.filter((u) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u));
+  t.check('css: every file it loads is a file of this site', elsewhere.length === 0, elsewhere.join(' '));
   t.check('css: no address of another site', !/https?:|\/\/[a-z]/i.test(bare));
   t.check('css: no @import', !/@import/i.test(bare));
   const preludes = [...bare.matchAll(/(^|[{}])([^{}]+)\{/g)].map((m) => m[2].trim());
@@ -87,6 +91,13 @@ function staticChecks(t) {
   const activeKit = () => page.evaluate(() => (document.activeElement ? document.activeElement.getAttribute('data-kit') : null));
   const selection = (name) => loc(name).evaluate((el) => [el.selectionStart, el.selectionEnd, el.value.length]);
   const settle = () => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => setTimeout(done, 0)); }));
+  /** Picture of the window (t.screenshot() takes the whole page, where a dialog or a toast is not where it shows). */
+  const snap = async (name) => {
+    fs.mkdirSync(t.outDir, { recursive: true });
+    await page.mouse.move(2, 2);
+    await settle();
+    await page.screenshot({ path: path.join(t.outDir, `${name}.png`) });
+  };
 
   staticChecks(t);
 
@@ -182,6 +193,22 @@ function staticChecks(t) {
   await loc('btn-off-primary').click({ force: true });
   same('a button reports its click, a disabled one does not', await take(), [['btn.click', 'primary']]);
   t.check('disabled buttons carry the disabled attribute', await loc('btn-off-danger').isDisabled());
+  const looks = ['backgroundColor', 'borderTopColor'];
+  const hovered = async (name) => {
+    await loc(name).hover({ force: true });
+    return [await loc(name).evaluate((el) => el.matches(':hover')), await style(kitSel(name), looks)];
+  };
+  same('a button under the mouse shows it', await hovered('btn-ghost'),
+    [true, { backgroundColor: 'rgb(225, 233, 245)', borderTopColor: 'rgba(0, 0, 0, 0)' }]);
+  same('…a disabled one keeps its look',
+    [await hovered('btn-off-default'), await hovered('btn-off-primary'), await hovered('btn-off-ghost'), await hovered('btn-off-danger')],
+    [
+      [true, { backgroundColor: 'rgb(255, 255, 255)', borderTopColor: LINE_STRONG }],
+      [true, { backgroundColor: BRAND, borderTopColor: BRAND }],
+      [true, { backgroundColor: 'rgba(0, 0, 0, 0)', borderTopColor: 'rgba(0, 0, 0, 0)' }],
+      [true, { backgroundColor: 'rgb(255, 255, 255)', borderTopColor: DANGER }],
+    ]);
+  await page.mouse.move(2, 2);
 
   // ---- field: label, hint, error ----------------------------------------------------------------------
   t.equal('a field label names its control', await page.getByLabel('수신').getAttribute('data-kit'), 'name');
@@ -283,10 +310,14 @@ function staticChecks(t) {
   await loc('query').click();
   same('…and the abandoned text is not committed', named(await take(), 'name.commit'), []);
 
+  const pendingBefore = await page.evaluate(() => window.__kit.hasPendingInput());
   await name.fill('테스트산업(주) 2공장');
-  const flushed = await page.evaluate(() => [window.__kit.commitPendingInput(), window.__kit.commitPendingInput()]);
-  same('commitPendingInput() commits the focused field at once (for Ctrl+S)', [flushed, named(await take(), 'name.commit')],
-    [[true, false], [['name.commit', '테스트산업(주) 2공장']]]);
+  const flushed = await page.evaluate(() => [
+    window.__kit.hasPendingInput(), window.__kit.commitPendingInput(), window.__kit.hasPendingInput(), window.__kit.commitPendingInput(),
+  ]);
+  same('hasPendingInput() tells whether the focused field holds uncommitted text; commitPendingInput() commits it at once (for Ctrl+S)',
+    [pendingBefore, flushed, named(await take(), 'name.commit')],
+    [false, [true, true, false, false], [['name.commit', '테스트산업(주) 2공장']]]);
   t.equal('the field keeps the focus after commitPendingInput()', await activeKit(), 'name');
 
   // a field whose caller follows every keystroke
@@ -345,6 +376,7 @@ function staticChecks(t) {
     figures: getComputedStyle(el).fontVariantNumeric,
   })), { type: 'text', inputmode: 'decimal', align: 'right', figures: 'tabular-nums' });
   t.equal('align="left" is honoured', (await style(kitSel('rate'), ['textAlign'])).textAlign, 'left');
+  t.equal('align="center" is honoured', (await style(kitSel('profit-sm'), ['textAlign'])).textAlign, 'center');
   await price.click();
   same('clicking a number selects all of it', await selection('price'), [0, 3, 3]);
   await page.keyboard.type('1500');
@@ -408,6 +440,12 @@ function staticChecks(t) {
     await style(kitSel('unit'), ['height', 'borderTopColor', 'borderTopLeftRadius', 'appearance']),
     { height: '36px', borderTopColor: LINE_STRONG, borderTopLeftRadius: '4px', appearance: 'none' });
   t.equal('select takes an aria-label', await loc('unit-sm').getAttribute('aria-label'), '단위');
+  same('a field error marks its select too', await loc('payment').evaluate((el) => ({
+    invalid: el.getAttribute('aria-invalid'),
+    required: el.getAttribute('aria-required'),
+    border: getComputedStyle(el).borderTopColor,
+    reason: document.getElementById(el.getAttribute('aria-describedby')).textContent,
+  })), { invalid: 'true', required: 'true', border: DANGER, reason: '하나를 골라 주세요' });
   t.equal('a field label names its select', await page.getByLabel('조정 단위').getAttribute('data-kit'), 'adjust-unit');
 
   await page.getByText('직인 넣기').click();
@@ -502,7 +540,8 @@ function staticChecks(t) {
       marks: [...document.querySelectorAll('[data-kit="tags"] .ui-mark')].map((el) => `${el.className}|${el.getAttribute('role')}|${el.getAttribute('aria-label')}`),
     };
   }), {
-    classes: ['ui-tag ui-tag--neutral', 'ui-tag ui-tag--warn', 'ui-tag ui-tag--ok', 'ui-tag ui-tag--brand', 'ui-tag ui-tag--danger'],
+    classes: ['ui-tag ui-tag--neutral', 'ui-tag ui-tag--warn', 'ui-tag ui-tag--ok', 'ui-tag ui-tag--brand', 'ui-tag ui-tag--danger',
+      'ui-tag ui-tag--neutral ui-tag--dashed'],
     radius: '2px',
     border: '1px solid',
     height: '20px',
@@ -575,7 +614,7 @@ function staticChecks(t) {
     return !reached;
   }));
   await loc('dialog-number').click();
-  await page.keyboard.type('5');
+  await page.keyboard.type('7');
   await page.keyboard.press('Escape');
   same('Escape in an edited number restores it and leaves the dialog open',
     [await loc('dialog-number').inputValue(), (await dialogState()).open, await take()], ['19,000,000', true, []]);
@@ -616,6 +655,31 @@ function staticChecks(t) {
   same('a footer button first lets the field commit, then acts',
     await take(), [['project.commit', '조립라인 컨베이어 이설 공사 (2차)'], ['dialog.close', 'ok']]);
   t.equal('…and focus returns to the opener', await activeKit(), 'open-dialog');
+
+  // a dialog opened from a dialog
+  await loc('open-dialog').click();
+  await page.waitForSelector('dialog.ui-dialog[open]');
+  await loc('dialog-ask').click();
+  await page.waitForFunction(() => document.querySelectorAll('dialog.ui-dialog[open]').length === 2);
+  same('a dialog opened from a dialog goes on top of it and takes the focus and the toasts', await page.evaluate(() => {
+    const all = [...document.querySelectorAll('dialog.ui-dialog')];
+    return {
+      modal: all.map((d) => d.matches(':modal')),
+      focus: document.activeElement.getAttribute('data-kit'),
+      focusOnTop: all[1].contains(document.activeElement),
+      toastsOnTop: document.querySelector('.ui-toasts').parentNode === all[1],
+    };
+  }), { modal: [true, true], focus: 'ask-no', focusOnTop: true, toastsOnTop: true });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelectorAll('dialog.ui-dialog').length === 1);
+  same('Escape closes only the dialog on top', await take(), [['ask.close', 'dismiss']]);
+  same('…and the focus and the toasts go back to the dialog below', await page.evaluate(() => {
+    const d = document.querySelector('dialog.ui-dialog');
+    return [d.open, d.matches(':modal'), document.activeElement.getAttribute('data-kit'), document.querySelector('.ui-toasts').parentNode === d];
+  }), [true, true, 'dialog-ask', true]);
+  await loc('dialog-cancel').click();
+  await page.waitForSelector('dialog.ui-dialog', { state: 'detached' });
+  await take();
 
   await loc('open-wide').click();
   await page.waitForSelector('dialog.ui-dialog[open]');
@@ -678,6 +742,13 @@ function staticChecks(t) {
   await page.waitForFunction(() => document.querySelectorAll('.ui-toasts .ui-toast').length === 1, null, { timeout: 10000 });
   same('a finished-work toast dismisses itself after a few seconds', await take(), [['toast.dismiss', 't1']]);
   same('…an error toast stays until it is dismissed', await toasts(), ['ui-toast ui-toast--error|alert|엑셀에서 닫고 다시 시도하세요']);
+  await loc('toast-held').click();
+  await page.locator('.ui-toast', { hasText: '머무는 알림' }).hover();
+  await page.waitForTimeout(2000);
+  same('the clock of a toast stops while the mouse is over it', [await take(), (await toasts()).length], [[], 2]);
+  await page.mouse.move(2, 2);
+  await page.waitForFunction(() => window.__kit.events.some((e) => e[0] === 'toast.dismiss'), null, { timeout: 5000 });
+  same('…and runs again when the mouse leaves', await take(), [['toast.dismiss', 't6']]);
 
   await loc('open-dialog').click();
   await page.waitForSelector('dialog.ui-dialog[open]');
@@ -689,9 +760,9 @@ function staticChecks(t) {
   // screenshot leaves an empty style attribute on every input (the tool hides the text cursor that way).
   same('no widget carries a style attribute', await page.evaluate(() => (
     [...document.querySelectorAll('[class*="ui-"][style]')].map((el) => el.className))), []);
-  await t.screenshot('kit-dialog');
+  await snap('kit-dialog');
   await page.locator('.ui-toast', { hasText: '같은 이름의 견적이 있습니다' }).locator('.ui-toast__close').click();
-  same('a toast over a dialog can be dismissed with the mouse', await take(), [['toast.dismiss', 't6']]);
+  same('a toast over a dialog can be dismissed with the mouse', await take(), [['toast.dismiss', 't7']]);
   t.check('…without closing the dialog', (await dialogState()).open);
   await loc('dialog-cancel').click();
   await page.waitForSelector('dialog.ui-dialog', { state: 'detached' });
@@ -713,24 +784,36 @@ function staticChecks(t) {
     });
     return { scrollWidth: de.scrollWidth, innerWidth: window.innerWidth, wide: wide.slice(0, 8) };
   });
+  const toTop = () => page.evaluate(() => {
+    if (document.activeElement) document.activeElement.blur();
+    window.scrollTo(0, 0);
+  });
   const desktop = await overflow();
   t.check('no horizontal overflow on a desktop window', desktop.scrollWidth <= desktop.innerWidth && desktop.wide.length === 0,
     JSON.stringify(desktop));
 
-  await loc('toast-ok').click();
-  await loc('toast-warn').click();
-  await loc('toast-action').click();
+  await page.locator('.ui-toast__close').click();
+  same('an error toast goes away when it is dismissed', [await take(), (await toasts()).length], [[['toast.dismiss', 't3']], 0]);
   await page.mouse.move(2, 2);
-  await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); window.scrollTo(0, 0); });
+  await toTop();
   await settle();
   const shot = await t.screenshot('kit');
   t.check('screenshot saved', fs.existsSync(shot) && fs.statSync(shot).size > 20000, shot);
 
+  await loc('toast-error').click();
+  await loc('toast-warn').click();
+  await loc('toast-action').click();
+  await loc('toast-ok').click();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await snap('kit-toasts');
+  t.equal('four toasts are stacked', (await toasts()).length, 4);
+
   await page.setViewportSize({ width: 360, height: 780 });
   await settle();
   const phone = await overflow();
-  t.check('no horizontal overflow in a 360 px wide window', phone.scrollWidth <= 360 && phone.innerWidth === 360 && phone.wide.length === 0,
-    JSON.stringify(phone));
+  t.check('no horizontal overflow in a 360 px wide window, toasts included',
+    phone.scrollWidth <= 360 && phone.innerWidth === 360 && phone.wide.length === 0, JSON.stringify(phone));
+  await page.evaluate(() => window.__kit.clearToasts());
   await page.getByRole('tab', { name: '미리보기·출력' }).click();
   t.check('a tab strip wider than the window scrolls inside itself and keeps the chosen tab in view', await page.evaluate(() => {
     const list = document.querySelector('.ui-tabs').getBoundingClientRect();
@@ -745,9 +828,11 @@ function staticChecks(t) {
   });
   t.check('a dialog fits a 360 px wide window with a margin', narrowDialog.left >= 8 && narrowDialog.right <= 352 && narrowDialog.bottom <= 780,
     JSON.stringify(narrowDialog));
+  await snap('kit-narrow-dialog');
   await loc('dialog-cancel').click();
   await page.waitForSelector('dialog.ui-dialog', { state: 'detached' });
-  await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); window.scrollTo(0, 0); });
+  await take();
+  await toTop();
   await settle();
   await t.screenshot('kit-narrow');
 

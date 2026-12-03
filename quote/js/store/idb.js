@@ -139,6 +139,9 @@ export async function idbDel(key) {
  * @returns {Promise<string[]>} in ascending order
  */
 export async function idbKeys(prefix = '') {
-  const keys = await run('readonly', (store) => store.getAllKeys(globalThis.IDBKeyRange.bound(prefix, prefix + LAST_CHAR)));
+  const keys = await run('readonly', (store) => {
+    const range = globalThis.IDBKeyRange.bound(prefix, prefix + LAST_CHAR);
+    return store.getAllKeys(range);
+  });
   return keys.filter((key) => typeof key === 'string' && key.startsWith(prefix));
 }
