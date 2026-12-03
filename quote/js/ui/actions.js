@@ -15,7 +15,7 @@ import {
 import { getUserName, setUserName as keepUserName } from '../store/session.js';
 import { saveSeal, loadSeal, clearSeal } from '../store/seal.js';
 import { openFiles, saveBytes } from '../store/files.js';
-import { saveDraft, loadDraft, clearDraft } from '../store/draft.js';
+import { draftKey, saveDraft, loadDraft, clearDraft, listDrafts } from '../store/draft.js';
 import { readXlsx, XlsxError } from '../xlsx/read.js';
 import { applyEdit } from '../core/edit.js';
 import { computeTotals } from '../core/calc.js';
@@ -242,12 +242,14 @@ async function settingsOnDisk(dir) {
 }
 
 /**
- * Writes 설정.json and takes the settings into the app (the first setup then goes on to the work screens).
- * Incomplete settings are refused with the first missing item. With `base` (the settings a form was opened with)
- * the file is read again first: when somebody changed it since, nothing is written, the fresh settings are taken
- * into the app and the user is told to look again. A file that cannot be read is never written over.
+ * Writes 설정.json and takes the settings into the app (the first setup then goes on to the work screens) and checks
+ * the open quote again under them. Incomplete settings are refused with the first missing item. With `base` (the
+ * settings a form was opened with; null for a first setup that started without settings) the file is read again
+ * first: when somebody wrote or changed it since, nothing is written, the fresh settings are taken into the app and
+ * the user is told to look again. A file that cannot be read is written over only by a setup that started without
+ * settings (the user chose to replace it).
  * @param {object} settings
- * @param {{base?: object}} [options]
+ * @param {{base?: object|null}} [options]
  * @returns {Promise<'saved'|'conflict'|'failed'>}
  */
 export async function saveSettings(settings, { base } = {}) {
@@ -269,7 +271,7 @@ export async function saveSettings(settings, { base } = {}) {
     }
     if (base !== undefined) {
       const now = await settingsOnDisk(dir);
-      if (now.error) {
+      if (now.error && base !== null) {
         toast('error', `${now.error} ${MSG_NOT_SAVED}`);
         return 'failed';
       }
@@ -278,14 +280,17 @@ export async function saveSettings(settings, { base } = {}) {
         store.set({
           settings: now.settings,
           settingsProblems: freshProblems,
-          phase: freshProblems.length > 0 ? 'setup' : store.get().phase,
+          settingsError: null,
+          phase: freshProblems.length > 0 ? 'setup' : 'main',
         });
+        recheck();
         toast('warn', MSG_SETTINGS_CHANGED);
         return 'conflict';
       }
     }
     await writeSettings(dir, result.settings);
     store.set({ settings: result.settings, settingsProblems: [], settingsError: null, phase: 'main' });
+    recheck();
     toast('ok', MSG_SETTINGS_SAVED);
     return 'saved';
   } catch (err) {
@@ -358,6 +363,7 @@ export async function refreshSeal() {
   } catch {
     store.set({ seal: null });
   }
+  recheck();
 }
 
 /**
@@ -369,6 +375,7 @@ export async function registerSeal(picture) {
   try {
     const size = await saveSeal(picture);
     store.set({ seal: sealState(size) });
+    recheck();
     toast('ok', MSG_SEAL_SAVED);
     return true;
   } catch (err) {
@@ -438,6 +445,7 @@ export async function removeSeal() {
   try {
     await clearSeal();
     store.set({ seal: null });
+    recheck();
     toast('ok', MSG_SEAL_REMOVED);
   } catch (err) {
     report(err);
@@ -446,11 +454,18 @@ export async function removeSeal() {
 
 // ----- quote actions (added by the editor unit) -----
 //
-// The open quote lives in state.open = { fileName, quote, totals, checks, stamp, dirty, undo, redo, base }:
-//  - fileName  the work file (null until the first save of a new quote; the chosen file's name in files mode)
-//  - stamp     what writeQuoteFile/readQuoteFile said about the file on disk (null: no file in the work folder)
-//  - base      the quote object as it is on disk; `dirty` is true while the open quote is another object
-//  - undo/redo earlier and undone versions of the quote (at most 100 each)
+// The open quote lives in state.open = { session, fileName, quote, totals, checks, stamp, dirty, undo, redo, base,
+// baseSavedAt }:
+//  - session      a number of its own for every quote shown in the editor: a save that lands after another quote
+//                 was opened leaves the editor alone
+//  - fileName     the work file (null until the first save of a new quote; the chosen file's name in files mode)
+//  - stamp        what writeQuoteFile/readQuoteFile said about the file on disk (null: no file in the work folder)
+//  - base         the quote object as it is on disk; `dirty` is true while the open quote is another object
+//  - baseSavedAt  meta.savedAt of the file version the edits started from (null: never saved), kept with the draft
+//  - undo/redo    earlier and undone versions of the quote (at most 100 each)
+//
+// The draft of the open quote (store/draft.js) is kept under its file in folder mode and under its id otherwise;
+// each record says which window kept it, and a save drops only the drafts of its own window.
 
 const UNDO_LIMIT = 100;
 const DRAFT_DELAY_MS = 500;
@@ -472,12 +487,20 @@ const MSG_NEEDS_SETTINGS = '설정을 마쳐야 새 견적을 만들 수 있습�
 const MSG_NOTHING_OPEN = '열려 있는 견적이 없습니다.';
 const MSG_ALREADY_SAVED = '바뀐 내용이 없습니다. 이미 저장되어 있습니다.';
 const MSG_NO_DRAFTS = '이 브라우저에 작업을 임시 보관하지 못합니다. 자주 저장하세요.';
+const MSG_DRAFT_GONE = '이 임시본은 이미 없어졌습니다.';
+const MSG_DRAFT_DROPPED = '임시본을 버렸습니다.';
+const DRAFT_UNDO_MS = 10000;
+const SAVE_WAIT_MS = 10000; // the longest wait for a save on its way before the unsaved-changes question
 
+const TAB = newId(); // this window: a save drops only the drafts that this window kept
 let draftTimer = null;
 let docTimer = null;
 let lastDoc = null; // { quoteId, specMismatches, coverScale } of the last document check
-let saving = null; // the save on its way: a second Ctrl+S waits for it instead of writing again
+let saving = null; // the save on its way
+let followUp = null; // the one save that runs after it, for edits made meanwhile (a second Ctrl+S, 검토 요청)
 let draftWarned = false;
+let sessionSeq = 0;
+let openSeq = 0;
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -514,32 +537,71 @@ function stopTimers() {
   docTimer = null;
 }
 
-async function dropDraft(quoteId) {
+/** The key of the draft of the open quote: its file in folder mode, its id otherwise (store/draft.js). */
+function draftKeyOf(open, mode = store.get().mode) {
+  return draftKey(open.quote.id, mode === 'folder' ? open.fileName : null);
+}
+
+/** Drops a draft; `own` = only when this window kept it (after a save). Failures are ignored. */
+async function dropDraft(key, { own = false } = {}) {
   try {
-    await clearDraft(quoteId);
+    await clearDraft(key, own ? { tab: TAB } : {});
   } catch {
     // nothing kept, nothing to drop
   }
 }
 
-/** Keeps the open quote as a draft in this browser, 500 ms after the last change (drops it when nothing is unsaved). */
+/** Whether two quotes hold the same work (when and by whom they were saved aside). */
+function sameWork(a, b) {
+  const plain = (quote) => JSON.stringify({ ...quote, meta: { ...quote.meta, savedAt: null, savedBy: null } });
+  return plain(a) === plain(b);
+}
+
+/** Drops the draft under `key` when it holds nothing but `saved` (another quote was opened during the save). */
+async function dropDraftIfSaved(key, saved) {
+  try {
+    const draft = await loadDraft(key);
+    if (draft && sameWork(draft.quote, saved)) await clearDraft(key);
+  } catch {
+    // kept as it is: offered the next time the file is opened
+  }
+}
+
+/**
+ * Keeps the open quote as its draft now, in the name of this window. Nothing unsaved: folder mode drops the draft
+ * of this window; files mode keeps it, because a download may never reach the folder of the file.
+ */
+async function keepDraftNow() {
+  clearTimeout(draftTimer);
+  draftTimer = null;
+  const { open, mode } = store.get();
+  if (!open) return;
+  const key = draftKeyOf(open, mode);
+  if (!open.dirty) {
+    if (mode === 'folder') await dropDraft(key, { own: true });
+    return;
+  }
+  try {
+    await saveDraft(key, open.quote, {
+      baseSavedAt: open.baseSavedAt ?? null, fileName: open.fileName, tab: TAB, mode: mode === 'folder' ? 'folder' : 'files',
+    });
+  } catch {
+    if (!draftWarned) toast('warn', MSG_NO_DRAFTS);
+    draftWarned = true;
+  }
+}
+
+/** Keeps the open quote as a draft in this browser, 500 ms after the last change. */
 function scheduleDraft() {
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(async () => {
-    draftTimer = null;
-    const { open } = store.get();
-    if (!open) return;
-    if (!open.dirty) {
-      await dropDraft(open.quote.id);
-      return;
-    }
-    try {
-      await saveDraft(open.quote, open.stamp ? open.stamp.savedAt : null);
-    } catch {
-      if (!draftWarned) toast('warn', MSG_NO_DRAFTS);
-      draftWarned = true;
-    }
-  }, DRAFT_DELAY_MS);
+  draftTimer = setTimeout(keepDraftNow, DRAFT_DELAY_MS);
+}
+
+/** A ticket for a request that shows a quote: only the latest request may show one (two quick clicks, a slow file). */
+function openTicket() {
+  openSeq += 1;
+  const mine = openSeq;
+  return () => mine === openSeq;
 }
 
 /** Measures the customer documents of the open quote (when a checker is registered) and runs the checks again. */
@@ -572,13 +634,20 @@ function scheduleDocCheck() {
   docTimer = getDocChecker() ? setTimeout(runDocCheck, DOC_CHECK_DELAY_MS) : null;
 }
 
-/** Shows a quote in the editor in place of the open one. */
-function showQuote(quote, { fileName = null, stamp = null, dirty = false, tab = null } = {}) {
+/**
+ * Shows a quote in the editor in place of the open one, as a session of its own. `baseSavedAt` defaults to the
+ * quote's own meta.savedAt when it is the file's content (not dirty), to null otherwise.
+ */
+function showQuote(quote, { fileName = null, stamp = null, dirty = false, tab = null, baseSavedAt } = {}) {
   stopTimers();
   if (!lastDoc || lastDoc.quoteId !== quote.id) lastDoc = null;
   const { totals, checks } = evaluate(quote);
+  sessionSeq += 1;
   store.set({
-    open: { fileName, quote, totals, checks, stamp, dirty, undo: [], redo: [], base: dirty ? null : quote },
+    open: {
+      session: sessionSeq, fileName, quote, totals, checks, stamp, dirty, undo: [], redo: [], base: dirty ? null : quote,
+      baseSavedAt: baseSavedAt !== undefined ? baseSavedAt : (dirty ? null : quote.meta.savedAt ?? null),
+    },
     focus: null,
     ...(tab ? { tab } : {}),
   });
@@ -595,15 +664,25 @@ function changeQuote(quote, undoList, redoList) {
   scheduleDocCheck();
 }
 
+/** The save on its way and the save queued after it, finished (whatever their outcome), or 10 s gone by. */
+function savesSettled() {
+  const running = (followUp || saving || Promise.resolve()).then(() => undefined, () => undefined);
+  return Promise.race([running, new Promise((done) => { setTimeout(done, SAVE_WAIT_MS); })]);
+}
+
 /**
- * Runs `proceed` when nothing is unsaved; otherwise asks first (dialog 'unsaved': 저장 / 버리기 / 취소).
- * `proceed` is called synchronously when nothing has to be asked, so that it may still open a file chooser.
+ * Runs `proceed` when nothing is unsaved; otherwise asks first (dialog 'unsaved': 저장 / 버리기 / 취소). A save of
+ * the work folder that is still on its way is waited for first: what it leaves unsaved is what is asked about.
+ * Otherwise `proceed` is called synchronously when nothing has to be asked, so that it may still open a file chooser.
  */
-function whenSaved(proceed) {
-  const { open } = store.get();
+function whenSaved(proceed, waited = false) {
+  const s = store.get();
+  if (!waited && s.mode === 'folder' && (saving || followUp)) return savesSettled().then(() => whenSaved(proceed, true));
+  const { open } = s;
   if (!open || !open.dirty) return proceed();
   showDialog('unsaved', {
     project: open.quote.header.project,
+    isNew: !open.fileName,
     onSave: async () => {
       closeDialog();
       if (store.get().mode === 'folder') await save();
@@ -616,7 +695,8 @@ function whenSaved(proceed) {
       const current = store.get().open;
       if (current) {
         stopTimers();
-        await dropDraft(current.quote.id);
+        await dropDraft(draftKeyOf(current));
+        refreshDrafts();
       }
       await proceed();
     },
@@ -653,22 +733,38 @@ function putListEntry(fileName, quote, totals, stamp) {
   store.set((s) => ({ list: sortList([...s.list.filter((item) => item.fileName !== fileName), entry]) }));
 }
 
-/** After a save: the saved quote becomes the one on disk; edits made while the save was on its way stay unsaved. */
-function afterSave(before, saved, fileName, stamp) {
-  const { open, mode } = store.get();
-  if (!open) return;
+/**
+ * After a save: the saved quote becomes the one on disk and its draft is dropped; edits made while the save was on
+ * its way stay unsaved, and their draft moves to the key of the saved file. When another quote was opened
+ * meanwhile, only the list changes. `dir`: the work folder written to (null: files mode). `downloaded`: files mode
+ * handed the file out as a download, which may never reach its folder, so the draft stays.
+ */
+function afterSave(before, saved, fileName, stamp, { dir = null, downloaded = false } = {}) {
+  const s = store.get();
   const { totals, checks } = evaluate(saved);
+  if (dir && s.mode === 'folder' && s.dir === dir) putListEntry(fileName, saved, totals, stamp);
+  const oldKey = draftKey(before.quote.id, dir ? before.fileName : null);
+  const newKey = draftKey(saved.id, dir ? fileName : null);
+  const { open } = s;
+  if (!open || open.session !== before.session) {
+    if (!downloaded) dropDraftIfSaved(oldKey, saved).then(refreshDrafts);
+    return;
+  }
+  const baseSavedAt = saved.meta.savedAt ?? null;
   if (open.quote === before.quote) {
     clearTimeout(draftTimer);
     draftTimer = null;
-    store.set({ open: { ...open, fileName, stamp, quote: saved, base: saved, totals, checks, dirty: false } });
-    dropDraft(saved.id);
-  } else {
-    // Changed while the save was on its way: those changes stay unsaved, now under the id of the saved file.
-    const quote = open.quote.id === saved.id ? open.quote : { ...open.quote, id: saved.id };
-    store.set({ open: { ...open, fileName, stamp, base: saved, quote } });
+    store.set({ open: { ...open, fileName, stamp, quote: saved, base: saved, totals, checks, dirty: false, baseSavedAt } });
+    if (!downloaded) {
+      Promise.all([dropDraft(oldKey, { own: true }), newKey !== oldKey && dropDraft(newKey, { own: true })])
+        .then(refreshDrafts);
+    }
+    return;
   }
-  if (mode === 'folder') putListEntry(fileName, saved, totals, stamp);
+  // Changed while the save was on its way: those changes stay unsaved, now under the id of the saved file.
+  const quote = open.quote.id === saved.id ? open.quote : { ...open.quote, id: saved.id };
+  store.set({ open: { ...open, fileName, stamp, base: saved, quote, baseSavedAt } });
+  if (newKey !== oldKey) keepDraftNow().then(() => dropDraft(oldKey, { own: true })).then(refreshDrafts);
 }
 
 function stampedForSave(quote, userName) {
@@ -700,6 +796,20 @@ export async function refreshList() {
   } finally {
     store.set({ listLoading: false });
   }
+  await refreshDrafts();
+}
+
+/**
+ * Reads which work of the work folder this browser keeps unsaved (state.drafts, newest first). Files mode: none.
+ * @returns {Promise<void>}
+ */
+export async function refreshDrafts() {
+  try {
+    const all = store.get().mode === 'folder' ? await listDrafts() : [];
+    store.set({ drafts: all.filter((draft) => draft.mode === 'folder') });
+  } catch {
+    store.set({ drafts: [] });
+  }
 }
 
 /**
@@ -708,8 +818,10 @@ export async function refreshList() {
  * @returns {Promise<void>}
  */
 export async function newQuoteAction() {
+  const current = openTicket();
   await whenSaved(() => {
     try {
+      if (!current()) return;
       const s = store.get();
       if (s.mode !== 'folder' || !s.dir) {
         toast('warn', MSG_NEEDS_FOLDER);
@@ -729,45 +841,56 @@ export async function newQuoteAction() {
 
 /**
  * Offers the draft kept in this browser for a quote that has just been opened (dialog 'recover'), when it holds
- * something the file does not. "이어서 작업" puts it in place of the file's content; when the file was saved again
- * after the draft was started, the next save reports that as a conflict instead of writing over it.
+ * something the file does not; a draft with the same work is dropped. "이어서 작업" puts it in place of the file's
+ * content (and this window keeps it from then on); when the file was saved again after the draft was started, the
+ * next save of the work folder reports that as a conflict instead of writing over it. Files mode warns when the file
+ * opened is newer than the draft: its later changes would be missing.
  */
-async function offerDraft(quote) {
+async function offerDraft(session) {
+  const { open: opened, mode } = store.get();
+  if (!opened || opened.session !== session) return;
+  const quote = opened.quote;
+  const key = draftKeyOf(opened, mode);
   let draft = null;
   try {
-    draft = await loadDraft(quote.id);
+    draft = await loadDraft(key);
   } catch {
     return;
   }
   if (!draft) return;
   const result = normaliseQuote(draft.quote);
-  if (!result.ok || JSON.stringify(result.quote) === JSON.stringify(quote)) {
-    await dropDraft(quote.id);
+  if (!result.ok || sameWork(result.quote, quote)) {
+    await dropDraft(key);
+    refreshDrafts();
     return;
   }
   const { open } = store.get();
-  if (!open || open.quote !== quote) return;
-  const savedAt = quote.meta.savedAt ?? null;
+  if (!open || open.session !== session || open.quote !== quote) return;
+  const fileSavedAt = quote.meta.savedAt ?? null;
+  const base = draft.baseSavedAt ?? null;
+  const filesMode = mode !== 'folder';
   showDialog('recover', {
-    at: typeof draft.at === 'string' ? draft.at : '',
-    fileChanged: open.stamp !== null && draft.baseSavedAt !== savedAt,
+    at: draft.at,
+    filesMode,
+    fileChanged: filesMode ? fileSavedAt !== null && (base === null || fileSavedAt > base) : base !== fileSavedAt,
     onResume: () => {
       closeDialog();
       const { totals, checks } = evaluate(result.quote);
       store.set((s) => {
-        if (!s.open || s.open.quote !== quote) return null;
-        const stamp = s.open.stamp && draft.baseSavedAt !== savedAt
-          ? { ...s.open.stamp, savedAt: draft.baseSavedAt }
-          : s.open.stamp;
+        if (!s.open || s.open.session !== session || s.open.quote !== quote) return null;
+        const stamp = s.open.stamp && base !== fileSavedAt ? { ...s.open.stamp, savedAt: base } : s.open.stamp;
         return {
-          open: { ...s.open, quote: result.quote, totals, checks, stamp, dirty: true, undo: [quote], redo: [] },
+          open: {
+            ...s.open, quote: result.quote, totals, checks, stamp, dirty: true, undo: [quote], redo: [], baseSavedAt: base,
+          },
         };
       });
+      keepDraftNow().then(refreshDrafts);
       scheduleDocCheck();
     },
     onDiscard: () => {
       closeDialog();
-      dropDraft(quote.id);
+      dropDraft(key).then(refreshDrafts);
     },
   });
 }
@@ -779,25 +902,31 @@ async function offerDraft(quote) {
  * @returns {Promise<void>}
  */
 export async function openQuote(fileName) {
-  await whenSaved(async () => {
-    try {
-      const { dir } = store.get();
-      if (!dir) {
-        toast('error', MSG_NO_FOLDER);
-        return;
-      }
-      const { data, stamp } = await readQuoteFile(dir, fileName);
-      const result = normaliseQuote(data);
-      if (!result.ok) {
-        toast('error', result.error);
-        return;
-      }
-      showQuote(result.quote, { fileName, stamp });
-      await offerDraft(result.quote);
-    } catch (err) {
-      report(err);
+  const current = openTicket();
+  await whenSaved(() => openQuoteNow(fileName, current));
+}
+
+/** openQuote without the question about unsaved changes; `current` says whether the request is still the latest. */
+async function openQuoteNow(fileName, current) {
+  try {
+    if (!current()) return;
+    const { dir } = store.get();
+    if (!dir) {
+      toast('error', MSG_NO_FOLDER);
+      return;
     }
-  });
+    const { data, stamp } = await readQuoteFile(dir, fileName);
+    if (!current()) return;
+    const result = normaliseQuote(data);
+    if (!result.ok) {
+      toast('error', result.error);
+      return;
+    }
+    showQuote(result.quote, { fileName, stamp });
+    await offerDraft(store.get().open.session);
+  } catch (err) {
+    report(err);
+  }
 }
 
 /**
@@ -805,10 +934,11 @@ export async function openQuote(fileName) {
  * @returns {Promise<void>}
  */
 export async function openQuoteFromFile() {
+  const current = openTicket();
   await whenSaved(async () => {
     try {
       const [file] = await openFiles({ accept: '.json,application/json', multiple: false });
-      if (!file) return;
+      if (!file || !current()) return;
       let data;
       try {
         data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes));
@@ -822,7 +952,7 @@ export async function openQuoteFromFile() {
         return;
       }
       showQuote(result.quote, { fileName: file.name });
-      await offerDraft(result.quote);
+      await offerDraft(store.get().open.session);
     } catch (err) {
       report(err);
     }
@@ -836,12 +966,15 @@ export async function openQuoteFromFile() {
  * @returns {Promise<void>}
  */
 export async function copyQuote(fileName) {
+  const current = openTicket();
   await whenSaved(async () => {
     try {
+      if (!current()) return;
       const s = store.get();
       let source = null;
       if (s.mode === 'folder' && s.dir && typeof fileName === 'string' && fileName !== '') {
         const { data } = await readQuoteFile(s.dir, fileName);
+        if (!current()) return;
         const result = normaliseQuote(data);
         if (!result.ok) {
           toast('error', result.error);
@@ -865,11 +998,83 @@ export async function copyQuote(fileName) {
  * @returns {Promise<void>}
  */
 export async function closeQuote() {
+  const current = openTicket();
   await whenSaved(() => {
+    if (!current()) return;
     stopTimers();
     lastDoc = null;
     store.set({ open: null, focus: null });
   });
+}
+
+/**
+ * Opens work this browser kept unsaved (an entry of state.drafts; asks first when the open quote has unsaved
+ * changes). When its file is in the work folder, the file opens and the draft is offered as usual; a draft of a new
+ * quote, or one whose file is gone, opens as an unsaved quote without a file, kept from then on by this window.
+ * @param {string} key  the draft's key (state.drafts[].key)
+ * @returns {Promise<void>}
+ */
+export async function openDraft(key) {
+  const current = openTicket();
+  await whenSaved(async () => {
+    try {
+      if (!current()) return;
+      const s = store.get();
+      if (s.mode !== 'folder' || !s.dir) {
+        toast('warn', MSG_NEEDS_FOLDER);
+        return;
+      }
+      const draft = await loadDraft(key);
+      if (!current()) return;
+      if (!draft) {
+        toast('warn', MSG_DRAFT_GONE);
+        await refreshDrafts();
+        return;
+      }
+      if (draft.fileName && store.get().list.some((entry) => entry.fileName === draft.fileName)) {
+        await openQuoteNow(draft.fileName, current);
+        return;
+      }
+      const result = normaliseQuote(draft.quote);
+      if (!result.ok) {
+        toast('error', result.error);
+        return;
+      }
+      showQuote(result.quote, { dirty: true, baseSavedAt: null });
+      await keepDraftNow();
+      if (draftKey(result.quote.id) !== key) await dropDraft(key);
+      await refreshDrafts();
+    } catch (err) {
+      report(err);
+    }
+  });
+}
+
+/**
+ * Drops work this browser kept unsaved (an entry of state.drafts); the toast offers 되돌리기 for 10 s.
+ * @param {string} key  the draft's key (state.drafts[].key)
+ * @returns {Promise<void>}
+ */
+export async function discardDraft(key) {
+  try {
+    const draft = await loadDraft(key);
+    if (draft) await clearDraft(key);
+    await refreshDrafts();
+    if (!draft) return;
+    const restore = async () => {
+      try {
+        await saveDraft(draft.key, draft.quote, {
+          baseSavedAt: draft.baseSavedAt, fileName: draft.fileName, tab: draft.tab, mode: draft.mode, at: draft.at,
+        });
+        await refreshDrafts();
+      } catch (err) {
+        report(err);
+      }
+    };
+    toast('ok', MSG_DRAFT_DROPPED, { action: { label: '되돌리기', onClick: restore }, duration: DRAFT_UNDO_MS });
+  } catch (err) {
+    report(err);
+  }
 }
 
 /**
@@ -973,19 +1178,20 @@ export function focusCell(target) {
   store.set({ tab, focus: { ...target, tab } });
 }
 
+/** One save of the open quote; says how it ended: 'saved' | 'unchanged' | 'conflict' | 'none' (files mode too). */
 async function writeOpenQuote({ force, asNew }) {
   commitPendingInput();
   const s = store.get();
   const { open } = s;
-  if (!open) return;
+  if (!open) return 'none';
   if (s.mode !== 'folder' || !s.dir) {
     await saveAsFile();
-    return;
+    return 'none';
   }
   if (!open.dirty && open.fileName && !force && !asNew) {
     // Writing the same content again would only change who saved it last, and tell the others it changed.
     toast('ok', MSG_ALREADY_SAVED);
-    return;
+    return 'unchanged';
   }
   // Saved under another name, a quote that has a file becomes a second quote with an id of its own, so that the
   // drafts kept in this browser never mix up the two files.
@@ -1000,13 +1206,13 @@ async function writeOpenQuote({ force, asNew }) {
     result = await writeQuoteFile(s.dir, name, quote, { expect: null });
   }
   if (!result.ok) {
-    showDialog('conflict', { conflict: result.conflict, fileName: name });
-    return;
+    if (store.get().open?.session === open.session) showDialog('conflict', { conflict: result.conflict, fileName: name });
+    return 'conflict';
   }
-  afterSave(open, quote, name, result.stamp);
+  afterSave(open, quote, name, result.stamp, { dir: s.dir });
   if (renamed) {
-    // The edits now live in the new file: the old file keeps no draft, and its list entry shows what is on disk.
-    dropDraft(open.quote.id);
+    // The edits now live in the new file (afterSave dropped the old file's draft); the old file's list entry shows
+    // what is on disk.
     const { dir } = s;
     listEntry(dir, open.fileName).then((entry) => {
       if (store.get().dir !== dir) return;
@@ -1014,6 +1220,7 @@ async function writeOpenQuote({ force, asNew }) {
     });
   }
   toast('ok', MSG_QUOTE_SAVED);
+  return 'saved';
 }
 
 /**
@@ -1022,13 +1229,29 @@ async function writeOpenQuote({ force, asNew }) {
  * workFileName; the name of a saved quote never changes, and a quote saved under another name gets a new id. When
  * somebody else saved or removed the file meanwhile, nothing is written and the dialog 'conflict' asks what to do
  * (다시 불러오기 / 다른 이름으로 저장 / 덮어쓰기). A failure keeps the draft and shows the store's message.
+ * Asked again while a save is on its way (a second Ctrl+S, 검토 요청), it saves once more right after that save, when
+ * that save went through and the same quote still has unsaved changes.
  * @param {{force?: boolean, asNew?: boolean}} [options]  force = write over the file on disk
- * @returns {Promise<void>}
+ * @returns {Promise<string|undefined>} how it ended: 'saved' | 'unchanged' | 'conflict' | 'failed' | 'none'
  */
 export function save({ force = false, asNew = false } = {}) {
-  if (saving) return saving;
+  if (saving) {
+    if (!followUp) {
+      const session = store.get().open?.session;
+      followUp = saving.then((outcome) => {
+        followUp = null;
+        const { open } = store.get();
+        if (outcome !== 'saved' || !open || open.session !== session || !open.dirty) return outcome;
+        return save();
+      });
+    }
+    return followUp;
+  }
   saving = writeOpenQuote({ force, asNew })
-    .catch((err) => report(err))
+    .catch((err) => {
+      report(err);
+      return 'failed';
+    })
     .finally(() => {
       saving = null;
     });
@@ -1049,7 +1272,7 @@ export async function reloadOpenQuote() {
       toast('error', result.error);
       return;
     }
-    await dropDraft(open.quote.id);
+    await dropDraft(draftKeyOf(open));
     showQuote(result.quote, { fileName: open.fileName, stamp });
     const { totals } = store.get().open;
     putListEntry(open.fileName, result.quote, totals, stamp);
@@ -1060,6 +1283,8 @@ export async function reloadOpenQuote() {
 
 /**
  * Files mode: hands the open quote to the user as a work file (save dialog or download), named by workFileName.
+ * A download may never reach the folder of the file, so its draft stays in this browser (dropped when the file is
+ * opened again with the same work); a file written through the save dialog drops it.
  * @returns {Promise<void>}
  */
 export async function saveAsFile() {
@@ -1072,7 +1297,8 @@ export async function saveAsFile() {
     const bytes = new TextEncoder().encode(`${JSON.stringify(quote, null, 1)}\n`);
     const how = await saveBytes(workFileName(quote), bytes, 'application/json');
     if (how === 'cancelled') return;
-    afterSave(open, quote, open.fileName ?? workFileName(quote), open.stamp);
+    if (how === 'downloaded') await keepDraftNow();
+    afterSave(open, quote, open.fileName ?? workFileName(quote), open.stamp, { downloaded: how !== 'saved' });
     toast('ok', how === 'saved' ? MSG_FILE_SAVED : MSG_FILE_DOWNLOADED);
   } catch (err) {
     report(err);
@@ -1117,6 +1343,16 @@ export function recheck() {
   } catch (err) {
     report(err);
   }
+}
+
+/**
+ * The checks of the open quote worked out now (current settings, seal and last document check), for a gate that
+ * must not rely on what was shown a moment ago; also puts them on screen.
+ * @returns {object[]|null} null when nothing is open
+ */
+export function checksNow() {
+  recheck();
+  return store.get().open?.checks ?? null;
 }
 
 /**

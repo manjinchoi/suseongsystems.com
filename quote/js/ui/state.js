@@ -24,7 +24,10 @@ import { useLayoutEffect, useReducer, useRef } from '../vendor/ui.js';
  * @property {{fileName: string, summary: object, stamp: object}[]} list  the quotes of the work folder
  * @property {boolean} listLoading
  * @property {string} query  search text of the quote list
- * @property {object|null} open  the quote being edited: { fileName, quote, totals, checks, stamp, dirty, undo, redo }
+ * @property {object|null} open  the quote being edited: { session, fileName, quote, totals, checks, stamp, dirty,
+ *   undo, redo, base, baseSavedAt } (see ui/actions.js)
+ * @property {{key: string, id: string, fileName: string|null, project: string, customer: string, at: string,
+ *   mode: string}[]} drafts  the work kept in this browser that was never saved (store/draft.js listDrafts)
  * @property {'header'|'items'|'cost'|'checks'|'output'} tab
  * @property {{groupId: string, rowId: string, field: string}|null} focus
  * @property {{id: number, name: string, props: object}|null} dialog  the open dialog (see showDialog)
@@ -57,6 +60,7 @@ export function initialState() {
     listLoading: false,
     query: '',
     open: null,
+    drafts: [],
     tab: 'header',
     focus: null,
     dialog: null,

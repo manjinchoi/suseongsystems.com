@@ -31,7 +31,7 @@ const EXPORTS = {
     'deleteQuoteFile', 'uniqueQuoteName', 'readCatalogBytes', 'writeCatalogBytes',
   ],
   files: ['openFiles', 'saveBytes'],
-  draft: ['saveDraft', 'loadDraft', 'clearDraft', 'listDrafts'],
+  draft: ['draftKey', 'saveDraft', 'loadDraft', 'clearDraft', 'listDrafts'],
   seal: ['loadSeal', 'saveSeal', 'clearSeal'],
   session: ['getUserName', 'setUserName', 'getPref', 'setPref'],
 };
@@ -621,14 +621,15 @@ function cspOf(htmlText) {
       const out = {};
       const base = await F.readQuoteFile(dir, name);
       out.before = await readText(['견적작업', name]);
-      await D.saveDraft(q, base.stamp.savedAt);                  // what the editor does before every save
+      const key = D.draftKey(q.id, name);
+      await D.saveDraft(key, q, { baseSavedAt: base.stamp.savedAt, fileName: name }); // what the editor keeps
       const save = () => caught(() => F.writeQuoteFile(dir, name, q, { expect: base.stamp }));
       out.lockedAtOpen = await failing(FileSystemFileHandle.prototype, 'createWritable', 'NoModificationAllowedError', save);
       out.lockedAtClose = await failing(FileSystemWritableFileStream.prototype, 'close', 'NoModificationAllowedError', save);
       out.lockedOtherName = await failing(FileSystemWritableFileStream.prototype, 'close', 'InvalidModificationError', save);
       out.full = await failing(FileSystemWritableFileStream.prototype, 'write', 'QuotaExceededError', save);
       out.afterFailures = await readText(['견적작업', name]);
-      out.draft = await D.loadDraft(q.id);
+      out.draft = await D.loadDraft(key);
       out.newFile = await failing(FileSystemWritableFileStream.prototype, 'write', 'QuotaExceededError',
         () => caught(() => F.writeQuoteFile(dir, '새 견적.json', q, { expect: null })));
       out.namesAfterNewFile = (await F.listQuoteFiles(dir)).map((f) => f.name);
@@ -904,37 +905,61 @@ function cspOf(htmlText) {
   // ---------------------------------------------------------------------------------------------- drafts
   const draftA = quote({ id: 'q-draft-a', project: '초안 가' });
   const draftB = quote({ id: 'q-draft-b', project: '초안 나', savedAt: null, savedBy: '' });
+  const DRAFT_A_FILE = '테스트산업(주)_초안 가.json';
+  const DRAFT_A_KEY = `${draftA.id}|${DRAFT_A_FILE}`;
   await section('drafts', async () => {
-    const r = await page.evaluate(async ({ a, b }) => {
+    const r = await page.evaluate(async ({ a, b, fileA }) => {
       const D = window.__store.draft;
       const { caught } = window.__t;
-      for (const d of await D.listDrafts()) await D.clearDraft(d.id);
+      for (const d of await D.listDrafts()) await D.clearDraft(d.key);
       const out = {};
+      out.keys = [D.draftKey('q1'), D.draftKey('q1', null), D.draftKey('q1', ''), D.draftKey('q1', '가.json')];
+      const keyA = D.draftKey(a.id, fileA);
+      const keyB = D.draftKey(b.id);
       out.none = [await D.loadDraft('없는-id'), await D.listDrafts()];
       const t0 = Date.now();
-      await D.saveDraft(a, '2026-12-03T01:00:00.000Z');
+      await D.saveDraft(keyA, a, { baseSavedAt: '2026-12-03T01:00:00.000Z', fileName: fileA, tab: 'tab-1' });
       await new Promise((resolve) => { setTimeout(resolve, 20); });
-      await D.saveDraft(b, null);
+      await D.saveDraft(keyB, b, { tab: 'tab-2', mode: 'files' });
       const t1 = Date.now();
-      out.a = await D.loadDraft(a.id);
-      out.b = await D.loadDraft(b.id);
+      out.a = await D.loadDraft(keyA);
+      out.b = await D.loadDraft(keyB);
       out.atWithinRun = [out.a.at, out.b.at].every((at) => typeof at === 'string' && Date.parse(at) >= t0 && Date.parse(at) <= t1 && new Date(at).toISOString() === at);
       out.list = await D.listDrafts();
-      await D.saveDraft({ ...a, header: { ...a.header, project: '초안 가 (고침)' } }, '2026-12-03T01:00:00.000Z');
-      out.replaced = [(await D.loadDraft(a.id)).quote.header.project, (await D.listDrafts()).length];
-      await D.clearDraft(b.id);
-      await D.clearDraft('없는-id');
-      out.afterClear = [await D.loadDraft(b.id), (await D.listDrafts()).map((d) => d.id)];
-      out.noId = await caught(() => D.saveDraft({ header: {} }, null));
+      await D.saveDraft(keyA, { ...a, header: { ...a.header, project: '초안 가 (고침)' } }, {
+        baseSavedAt: '2026-12-03T01:00:00.000Z', fileName: fileA, tab: 'tab-1',
+      });
+      out.replaced = [(await D.loadDraft(keyA)).quote.header.project, (await D.listDrafts()).length];
+      out.otherTab = [await D.clearDraft(keyB, { tab: 'tab-1' }), Boolean(await D.loadDraft(keyB))];
+      out.ownTab = [await D.clearDraft(keyB, { tab: 'tab-2' }), await D.loadDraft(keyB)];
+      await D.saveDraft(keyB, b, { at: '2026-12-01T00:00:00.000Z' });
+      out.givenAt = (await D.loadDraft(keyB)).at;
+      out.anyTab = [await D.clearDraft(keyB), await D.clearDraft('없는-id')];
+      out.afterClear = [await D.loadDraft(keyB), (await D.listDrafts()).map((d) => d.key)];
+      out.noId = await caught(() => D.saveDraft('x', { header: {} }));
+      out.noKey = await caught(() => D.saveDraft('', a));
       return out;
-    }, { a: draftA, b: draftB });
+    }, { a: draftA, b: draftB, fileA: DRAFT_A_FILE });
+    deep('draftKey: the quote id, with the file name when there is one', r.keys, ['q1', 'q1', 'q1', 'q1|가.json']);
     deep('loadDraft: null without a draft, listDrafts: empty', r.none, [null, []]);
-    deep('saveDraft / loadDraft keep the quote and the saved-at it is based on', [r.a.quote, r.a.baseSavedAt, r.b.quote, r.b.baseSavedAt], [draftA, '2026-12-03T01:00:00.000Z', draftB, null]);
+    deep('saveDraft / loadDraft keep the quote, its base, its file, the window and the mode',
+      [r.a.key, r.a.quote, r.a.baseSavedAt, r.a.fileName, r.a.tab, r.a.mode],
+      [DRAFT_A_KEY, draftA, '2026-12-03T01:00:00.000Z', DRAFT_A_FILE, 'tab-1', 'folder']);
+    deep('… also for a quote without a file kept in files mode',
+      [r.b.key, r.b.quote, r.b.baseSavedAt, r.b.fileName, r.b.tab, r.b.mode], [draftB.id, draftB, null, null, 'tab-2', 'files']);
     t.equal('a draft carries the time it was kept (ISO)', r.atWithinRun, true);
-    deep('listDrafts: id and time, newest first', r.list, [{ id: draftB.id, at: r.b.at }, { id: draftA.id, at: r.a.at }]);
-    deep('a newer draft replaces the older one of the same quote', r.replaced, ['초안 가 (고침)', 2]);
-    deep('clearDraft removes one draft', r.afterClear, [null, [draftA.id]]);
+    deep('listDrafts: key, id, file, project, customer, time and mode, newest first', r.list, [
+      { key: draftB.id, id: draftB.id, fileName: null, project: '초안 나', customer: '테스트산업(주)', at: r.b.at, mode: 'files' },
+      { key: DRAFT_A_KEY, id: draftA.id, fileName: DRAFT_A_FILE, project: '초안 가', customer: '테스트산업(주)', at: r.a.at, mode: 'folder' },
+    ]);
+    deep('a newer draft replaces the older one under the same key', r.replaced, ['초안 가 (고침)', 2]);
+    deep('clearDraft for another window leaves the draft', r.otherTab, [false, true]);
+    deep('clearDraft for its own window drops it', r.ownTab, [true, null]);
+    t.equal('saveDraft keeps a given time', r.givenAt, '2026-12-01T00:00:00.000Z');
+    deep('clearDraft without a window drops any draft; none there: false', r.anyTab, [true, false]);
+    deep('clearDraft removes one draft', r.afterClear, [null, [DRAFT_A_KEY]]);
     rejected('saveDraft: a quote without id is refused', r.noId, 'unknown');
+    rejected('saveDraft: an empty key is refused', r.noKey, 'unknown');
   });
 
   // ------------------------------------------------------------------------------------------------ seal
@@ -976,7 +1001,7 @@ function cspOf(htmlText) {
 
   // ------------------------------------------------------------------- where the browser keeps all this
   await section('browser database', async () => {
-    const r = await page.evaluate(async (draftId) => {
+    const r = await page.evaluate(async (draftKey) => {
       const answer = (request) => new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -987,17 +1012,17 @@ function cspOf(htmlText) {
         if (out.stores.includes('kv')) {
           const store = db.transaction('kv', 'readonly').objectStore('kv');
           out.keys = await answer(store.getAllKeys());
-          const draft = await answer(store.get(`draft:${draftId}`));
+          const draft = await answer(store.get(`draft:${draftKey}`));
           out.draftFields = draft && typeof draft === 'object' ? Object.keys(draft).sort() : null;
         }
         return out;
       } finally {
         db.close();
       }
-    }, draftA.id);
+    }, DRAFT_A_KEY);
     deep('the browser database is "ss-quote" with the one object store "kv"', [r.version, r.stores], [1, ['kv']]);
-    deep('it holds the folder, the seal and each draft under "draft:<quote id>"', r.keys, [`draft:${draftA.id}`, 'folder', 'seal']);
-    deep('a draft is kept as { quote, baseSavedAt, at }', r.draftFields, ['at', 'baseSavedAt', 'quote']);
+    deep('it holds the folder, the seal and each draft under "draft:<quote id>|<file>"', r.keys, [`draft:${DRAFT_A_KEY}`, 'folder', 'seal']);
+    deep('a draft is kept as { quote, baseSavedAt, at, fileName, tab, mode }', r.draftFields, ['at', 'baseSavedAt', 'fileName', 'mode', 'quote', 'tab']);
   });
 
   // --------------------------------------------------------------------------------------------- session
@@ -1497,12 +1522,12 @@ function cspOf(htmlText) {
   await section('reload', async () => {
     await page.reload();
     t.check('page reloaded', await ready(page));
-    const r = await page.evaluate(async (draftId) => {
+    const r = await page.evaluate(async (draftKey) => {
       const S = window.__store;
       const root = await navigator.storage.getDirectory();
       const restored = await S.folder.restoreFolder();
       const sealNow = await S.seal.loadSeal();
-      const draft = await S.draft.loadDraft(draftId);
+      const draft = await S.draft.loadDraft(draftKey);
       const out = {
         restored: restored && { name: restored.name, permission: restored.permission, kind: restored.dir.kind, same: await restored.dir.isSameEntry(root) },
         settingsFound: restored ? (await S.folder.readSettings(restored.dir)).found : null,
@@ -1516,7 +1541,7 @@ function cspOf(htmlText) {
       await S.folder.forgetFolder();
       out.forgotten = await S.folder.restoreFolder();
       return out;
-    }, draftA.id);
+    }, DRAFT_A_KEY);
     deep('restoreFolder after reload returns the handle with permission "granted"', r.restored, { name: '브라우저 임시 폴더', permission: 'granted', kind: 'directory', same: true });
     t.equal('… and the handle reads the folder', r.settingsFound, true);
     deep('the seal is still there after a reload', r.seal, { w: 600, h: 400, png: true });
@@ -1556,7 +1581,7 @@ function cspOf(htmlText) {
         out.refused = await orGiveUp(caught(() => S.idb.idbSet('시험', 1)));
         out.restore = await orGiveUp(S.folder.restoreFolder());
         out.remember = await orGiveUp(caught(async () => S.folder.rememberFolder(await navigator.storage.getDirectory())));
-        out.saveDraft = await orGiveUp(caught(() => S.draft.saveDraft(q, null)));
+        out.saveDraft = await orGiveUp(caught(() => S.draft.saveDraft(q.id, q)));
         out.listDrafts = await orGiveUp(caught(() => S.draft.listDrafts()));
         out.loadSeal = await orGiveUp(caught(() => S.seal.loadSeal()));
 
@@ -1566,7 +1591,7 @@ function cspOf(htmlText) {
 
         // the browser's storage is full
         IDBObjectStore.prototype.put = () => { throw new DOMException('simulated by the test', 'QuotaExceededError'); };
-        out.full = await orGiveUp(caught(() => S.draft.saveDraft(q, null)));
+        out.full = await orGiveUp(caught(() => S.draft.saveDraft(q.id, q)));
         IDBObjectStore.prototype.put = realPut;
 
         // the browser closed the connection behind the program's back: the call opens it again by itself

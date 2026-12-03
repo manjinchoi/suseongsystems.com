@@ -304,7 +304,14 @@ const LONG_SPEC = 'SS400□100×100×6t-L=2,400(용접후방청도장2회)';
   t.check('파일로 저장: nothing unsaved any more', await gone(card.getByText('저장 안 한 변경 있음')));
 
   // ---- 8. a final and an imported quote cannot be changed --------------------------------------------------
+  // The work of 7 was only downloaded, so this browser still keeps it, and a file of the same quote offers it.
   await openFile(page, finalQ1);
+  const recover = page.getByRole('dialog', { name: /저장하지 않은 작업이 남아 있습니다/ });
+  t.check('final: the work downloaded in 7 is offered again', await seen(recover));
+  t.check('… in words that fit a phone', await seen(recover.getByText(/이 브라우저에 임시로 보관해 둔 작업입니다/)));
+  t.check('… the dialog fits the phone', (await sideways(page)) <= 0, `${await sideways(page)}px`);
+  await button(recover, '버리기').click();
+  t.check('… 버리기 closes it', await gone(recover));
   t.check('final: the banner says why', await seen(page.getByText(FINAL_LINE)));
   t.check('final: the status tag', await seen(card.locator('.ui-tag').filter({ hasText: '확정' })));
   await groupHead(page, '제작').click();

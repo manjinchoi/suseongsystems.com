@@ -1,14 +1,17 @@
 // The quote list (left pane): the work files of the folder with project, customer, total, status, revision and
 // last save; a search over customer and project; "+ 새 견적" and "엑셀 가져오기". Each entry opens its quote; its
-// small menu also offers "복사해서 새 견적". In files mode there is no list, only "파일 열기".
+// small menu also offers "복사해서 새 견적". Work this browser keeps unsaved shows as a "임시본" mark on its entry, or,
+// when it has no file in the list (a new quote never saved, a file gone), in the box "저장하지 않은 작업" with 열기 /
+// 버리기. In files mode there is no list, only "파일 열기".
 import { html, useEffect, useRef, useState } from '../vendor/ui.js';
 import { store, useStore } from './state.js';
 import {
-  copyQuote, newQuoteAction, openQuote, openQuoteFromFile, refreshList, showDialog,
+  copyQuote, discardDraft, newQuoteAction, openDraft, openQuote, openQuoteFromFile, refreshList, showDialog,
 } from './actions.js';
 import { Button, Empty, Money, Tag, TextInput, isComposing } from './widgets.js';
 import { normaliseText } from '../core/model.js';
 import { LABELS } from '../core/labels.js';
+import { draftKey } from '../store/draft.js';
 
 const FILES_MODE_LINE = '작업 폴더 없이 여는 중입니다. 새 견적·목록·단가표·가져오기는 작업 폴더를 연결해야 쓸 수 있습니다.';
 const STATUS_KIND = Object.freeze({ draft: 'neutral', review: 'warn', final: 'brand', imported: 'neutral' });
@@ -34,6 +37,38 @@ function monthDay(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return `${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** 'MM.DD HH:mm' of an ISO time in local time ('' when there is none). */
+function monthDayTime(iso) {
+  const day = monthDay(iso);
+  if (day === '') return '';
+  const date = new Date(iso);
+  return `${day} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Work kept in this browser without a file in the list: 열기 / 버리기 for each. */
+function DraftBox({ drafts }) {
+  return html`
+    <section class="list-drafts" aria-labelledby="list-drafts-title">
+      <h2 class="list-drafts__title" id="list-drafts-title">저장하지 않은 작업 ${drafts.length}건</h2>
+      <ul class="list-drafts__items">
+        ${drafts.map((draft) => {
+          const name = draft.project || '(공사명 없는 새 견적)';
+          const meta = [draft.customer, draft.fileName ? '파일이 없어짐' : '한 번도 저장 안 함', monthDayTime(draft.at)];
+          return html`
+            <li class="list-draft" key=${draft.key}>
+              <span class="list-draft__name">${name}</span>
+              <span class="list-draft__meta">${meta.filter(Boolean).join(' · ')}</span>
+              <span class="list-draft__actions">
+                <${Button} size="sm" ariaLabel=${`${name} 열기`} onClick=${() => openDraft(draft.key)}>열기<//>
+                <${Button} size="sm" kind="ghost" ariaLabel=${`${name} 버리기`}
+                  onClick=${() => discardDraft(draft.key)}>버리기<//>
+              </span>
+            </li>`;
+        })}
+      </ul>
+    </section>`;
 }
 
 /** The small menu of one entry: 열기 / 복사해서 새 견적. */
@@ -67,7 +102,7 @@ function EntryMenu({ entry, label, onClose }) {
 }
 
 /** One quote of the list. */
-function Entry({ entry, current, menuOpen, onMenu }) {
+function Entry({ entry, current, hasDraft, menuOpen, onMenu }) {
   const menuButton = useRef(null);
   const { summary } = entry;
   if (!summary) {
@@ -99,6 +134,7 @@ function Entry({ entry, current, menuOpen, onMenu }) {
               ${LABELS.status[summary.status] ?? summary.status}
             <//>
             <span>R${summary.rev}</span>
+            ${hasDraft && html`<${Tag} kind="warn" title="이 PC에 저장하지 않은 작업이 있습니다. 열면 이어서 작업할지 묻습니다.">임시본<//>`}
           </span>
           <span class="list-item__saved">${[monthDay(summary.savedAt), summary.savedBy || ''].filter(Boolean).join(' ')}</span>
         </span>
@@ -127,8 +163,9 @@ function FilesModeList() {
  */
 export function QuoteList() {
   const v = useStore((s) => ({
-    mode: s.mode, dir: s.dir, list: s.list, loading: s.listLoading, query: s.query,
+    mode: s.mode, dir: s.dir, list: s.list, loading: s.listLoading, query: s.query, drafts: s.drafts,
     openName: s.open ? s.open.fileName : null,
+    openKey: s.open ? draftKey(s.open.quote.id, s.open.fileName) : null,
   }));
   const [menuFor, setMenuFor] = useState(null);
   useEffect(() => {
@@ -139,6 +176,10 @@ export function QuoteList() {
 
   const words = wordsOf(v.query);
   const shown = v.list.filter((entry) => matches(entry, words));
+  const names = new Set(v.list.map((entry) => entry.fileName));
+  const drafts = v.drafts.filter((draft) => draft.key !== v.openKey);
+  const withDraft = new Set(drafts.filter((draft) => draft.fileName && names.has(draft.fileName)).map((d) => d.fileName));
+  const homeless = v.loading ? [] : drafts.filter((draft) => !draft.fileName || !names.has(draft.fileName));
   let body;
   if (v.list.length === 0) {
     body = v.loading
@@ -151,7 +192,7 @@ export function QuoteList() {
       <ul class="ui-list list-items">
         ${shown.map((entry) => html`
           <${Entry} key=${entry.fileName} entry=${entry} current=${entry.fileName === v.openName}
-            menuOpen=${menuFor === entry.fileName} onMenu=${setMenuFor} />`)}
+            hasDraft=${withDraft.has(entry.fileName)} menuOpen=${menuFor === entry.fileName} onMenu=${setMenuFor} />`)}
       </ul>`;
   }
   return html`
@@ -168,6 +209,7 @@ export function QuoteList() {
           <button type="button" class="list-link" disabled=${v.loading} onClick=${refreshList}>목록 새로 고침</button>
         </div>
       </div>
+      ${homeless.length > 0 && html`<${DraftBox} drafts=${homeless} />`}
       ${body}
     </aside>`;
 }

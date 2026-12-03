@@ -87,19 +87,23 @@ function CheckCounts({ errors, warns }) {
 // dialogs
 
 /** Unsaved changes before another quote is opened or this one closed: 저장 / 버리기 / 취소. */
-function UnsavedDialog({ project, onSave, onDiscard }) {
+function UnsavedDialog({ project, isNew = false, onSave, onDiscard }) {
   const footer = html`
     <${Button} onClick=${closeDialog}>취소<//>
     <${Button} kind="danger" onClick=${onDiscard}>버리기<//>
     <${Button} kind="primary" autoFocus onClick=${onSave}>저장<//>`;
   return html`
     <${Dialog} title="저장하지 않은 변경이 있습니다" onClose=${closeDialog} footer=${footer}>
-      <p>${project ? `"${project}"의 ` : ''}바뀐 내용을 저장할까요? 버리면 마지막으로 저장한 내용만 남습니다.</p>
+      <p>
+        ${project ? `"${project}"의 ` : ''}바뀐 내용을 저장할까요?
+        ${isNew ? ' 아직 한 번도 저장하지 않았습니다. 버리면 이 견적은 없어집니다.' : ' 버리면 마지막으로 저장한 내용만 남습니다.'}
+      </p>
     <//>`;
 }
 
 /** Somebody else saved (or removed) the file since it was opened: 다시 불러오기 / 다른 이름으로 저장 / 덮어쓰기. */
 function ConflictDialog({ conflict }) {
+  const hasFile = useStore((s) => Boolean(s.open && s.open.fileName));
   const deleted = Boolean(conflict && conflict.deleted);
   const who = conflict && conflict.savedBy ? conflict.savedBy : UNKNOWN_PERSON;
   const when = localStamp(conflict && conflict.savedAt);
@@ -109,7 +113,7 @@ function ConflictDialog({ conflict }) {
   };
   const footer = html`
     <${Button} onClick=${closeDialog}>취소<//>
-    ${!deleted && html`<${Button} onClick=${run(reloadOpenQuote)}>다시 불러오기<//>`}
+    ${!deleted && hasFile && html`<${Button} onClick=${run(reloadOpenQuote)}>다시 불러오기<//>`}
     <${Button} onClick=${run(() => save({ asNew: true }))}>다른 이름으로 저장<//>
     <${Button} kind=${deleted ? 'primary' : 'danger'} onClick=${run(() => save({ force: true }))}>
       ${deleted ? '다시 저장' : '덮어쓰기'}
@@ -134,19 +138,24 @@ function ConflictDialog({ conflict }) {
     <//>`;
 }
 
-/** A draft of the quote that was never saved: 이어서 작업 / 버리기. */
-function RecoverDialog({ at, fileChanged, onResume, onDiscard }) {
+/**
+ * Work kept in this browser that the opened file does not hold: 이어서 작업 / 버리기. It has to be answered (no ×,
+ * Escape or backdrop): either answer is a choice about that work.
+ */
+function RecoverDialog({ at, fileChanged, filesMode = false, onResume, onDiscard }) {
   const when = localStamp(at);
   const footer = html`
     <${Button} kind="danger" onClick=${onDiscard}>버리기<//>
     <${Button} kind="primary" autoFocus onClick=${onResume}>이어서 작업<//>`;
   return html`
-    <${Dialog} title=${`저장하지 않은 작업이 남아 있습니다${when ? ` (${when})` : ''}`} onClose=${closeDialog}
-      footer=${footer}>
+    <${Dialog} title=${`저장하지 않은 작업이 남아 있습니다${when ? ` (${when})` : ''}`} footer=${footer}>
       <div class="ui-stack ui-stack--sm">
-        <p>이 PC에 임시로 보관해 둔 작업입니다. 이어서 작업하면 그 내용을 열고, 버리면 파일에 저장된 내용만 남습니다.</p>
-        ${fileChanged && html`
+        <p>이 브라우저에 임시로 보관해 둔 작업입니다. 이어서 작업하면 그 내용을 열고, 버리면 파일에 저장된 내용만 남습니다.</p>
+        ${fileChanged && !filesMode && html`
           <p class="ui-small">그 뒤에 파일이 다시 저장되었습니다. 이어서 작업한 뒤 저장하면 어느 쪽을 남길지 묻습니다.</p>`}
+        ${fileChanged && filesMode && html`
+          <p class="ui-small">지금 연 것은 이 작업을 보관한 뒤에 나중에 저장된 파일입니다. 이어서 작업하면 그 파일에서 바뀐
+            내용은 빠집니다. 필요하면 버리고 파일 내용으로 작업하세요.</p>`}
       </div>
     <//>`;
 }
@@ -198,7 +207,8 @@ function AdjustEditor({ quote, totals, editable }) {
       </div>
       ${adjust.mode === 'manual' && html`
         <${Field} label="合計金額 직접 입력 (원)" error=${error}>
-          <${NumberInput} size="sm" value=${formatInt(adjust.manualTotal ?? totals.totalWon)} disabled=${!editable}
+          <${NumberInput} size="sm" value=${adjust.manualTotal === null ? '' : formatInt(adjust.manualTotal)}
+            disabled=${!editable}
             onCommit=${commitTotal} />
         <//>
         <${Field} label="조정 줄 이름" hint="갑지의 조정 줄에 이 이름이 인쇄됩니다.">
@@ -417,8 +427,9 @@ export function Editor() {
   }));
   const tab = TAB_IDS.includes(v.tab) ? v.tab : 'header';
   const Panel = TAB_PANELS[tab];
+  // key: every quote shown is a session of its own, so no field error or typed text of one quote shows on the next.
   return html`
-    <div class="ed-root">
+    <div class="ed-root" key=${open.session}>
       <section class="ed-main" aria-label="견적 편집">
         <header class="ed-head">
           <${TitleLine} open=${open} />

@@ -750,7 +750,8 @@ function Wizard({ base, userName }) {
       return;
     }
     setSaving(true);
-    const result = await saveSettings(settingsFromForm(form, base));
+    // base null: the file is read again first, so a setup finished on another PC meanwhile is not written over.
+    const result = await saveSettings(settingsFromForm(form, base), { base: base ?? null });
     if (result !== 'saved') setSaving(false);
   };
 

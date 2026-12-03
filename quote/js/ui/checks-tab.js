@@ -4,7 +4,7 @@
 // submission. Also the finalize dialog (확정), opened by the editor's 확정 button.
 import { html, useEffect, useMemo, useState } from '../vendor/ui.js';
 import { registerDialog, useStore } from './state.js';
-import { closeDialog, edit, focusCell, setTab, toast } from './actions.js';
+import { closeDialog, edit, focusCell, recheck, setTab, toast } from './actions.js';
 import { finalizeQuote, finalizeRefusal, isApprover } from './actions-review.js';
 import { Button, Checkbox, Dialog, Field, Mark, Money, TextArea, isComposing } from './widgets.js';
 import { canEdit } from '../core/model.js';
@@ -353,6 +353,9 @@ function FinalizeDialog() {
   const refusal = finalizeRefusal(v);
   const quote = v.open ? v.open.quote : null;
   const diff = useDiff(quote ?? { meta: { rev: 0 }, revisions: [] });
+  useEffect(() => {
+    recheck(); // the gate below follows the settings and the seal as they are now
+  }, []);
   useEffect(() => {
     if (!refusal) return;
     toast('warn', refusal);

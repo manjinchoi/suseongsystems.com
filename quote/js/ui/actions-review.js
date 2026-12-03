@@ -2,7 +2,7 @@
 // version of the quote in the editor (core/revision.js) and save it at once; when the save fails the new version
 // stays in the editor, unsaved, and a toast offers to save it again.
 import { store } from './state.js';
-import { replaceOpenQuote, save, toast } from './actions.js';
+import { checksNow, replaceOpenQuote, save, toast } from './actions.js';
 import { commitPendingInput } from './widgets.js';
 import { canEdit } from '../core/model.js';
 import { canFinalize } from '../core/checks.js';
@@ -100,7 +100,7 @@ export async function finalizeQuote(reason) {
       toast('warn', MSG.reasonNeeded);
       return false;
     }
-    const gate = canFinalize(open.checks);
+    const gate = canFinalize(checksNow() ?? open.checks); // the checks as they are now, not as last shown
     if (!gate.ok) {
       toast('warn', `남은 오류·경고 ${gate.blockers.length}건을 점검 탭에서 처리한 뒤 확정하세요.`);
       return false;
