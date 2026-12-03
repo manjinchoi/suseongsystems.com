@@ -1,1 +1,488 @@
-/* 견적 작성 — 좁은 화면(폰) */
+/* 견적 작성 — 좁은 화면(폰) (classes "ph-…")
+ * Design tokens of app.css only; state classes are "is-…". The paper of the preview is drawn by paper.css.
+ * html.ph-mode is set while the phone screen is shown: every control of the page (dialogs and messages included) is
+ * 44 px high and text fields use 16 px text, so that phones neither need fingertip precision nor zoom into a field.
+ * Safe-area insets keep the content clear of rounded corners and notches.
+ */
+
+.ph-mode {
+  --control-h: 44px;
+  --control-h-sm: 44px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-label: 13px;
+}
+
+/* messages stay above the buttons at the bottom of the screen */
+.ph-mode .ui-toasts {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+.ph-app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--surface);
+}
+
+.ph-screen,
+.ph-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ---- top bar ---- */
+.ph-top {
+  --focus: var(--on-brand);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 56px;
+  padding: max(var(--sp-1), env(safe-area-inset-top, 0px)) max(var(--sp-2), env(safe-area-inset-right, 0px))
+    var(--sp-1) max(var(--sp-4), env(safe-area-inset-left, 0px));
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.ph-top__title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.ph-top .ui-btn--ghost {
+  color: var(--on-brand);
+}
+
+.ph-top .ui-btn--ghost:hover:where(:not(:disabled)),
+.ph-top .ui-btn--ghost:active:where(:not(:disabled)) {
+  background: var(--brand);
+}
+
+/* the preview keeps its bar (and 닫기) in sight while the pages scroll */
+.ph-top--preview {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+/* ---- the page ---- */
+.ph-main {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--sp-3) max(var(--sp-3), env(safe-area-inset-right, 0px)) var(--sp-6)
+    max(var(--sp-3), env(safe-area-inset-left, 0px));
+}
+
+.ph-empty {
+  padding: var(--sp-10) var(--sp-2) var(--sp-6);
+}
+
+.ph-empty__text {
+  max-width: 28em;
+  margin: 0;
+}
+
+.ph-note,
+.ph-none,
+.ph-hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* ---- summary card ---- */
+.ph-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.ph-card p {
+  margin: 0;
+}
+
+.ph-card__project {
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.ph-card__sub {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.ph-card__label {
+  margin-top: var(--sp-2) !important;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.ph-card__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.ph-card__won {
+  font-size: var(--fs-body);
+  font-weight: 400;
+}
+
+.ph-card__facts {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.ph-card__dirty {
+  color: var(--warn);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* ---- sections, group cards ---- */
+.ph-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.ph-sec__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.ph-sec__title {
+  margin: 0;
+}
+
+.ph-sec__unit {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.ph-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ph-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.ph-group__h {
+  margin: 0;
+}
+
+.ph-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ph-group.is-open > .ph-group__h > .ph-group__head {
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.ph-group__no {
+  flex: none;
+  min-width: 1.25em;
+  color: var(--ink-muted);
+}
+
+.ph-group__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ph-group__lump {
+  flex: none;
+}
+
+.ph-group__sum,
+.ph-group__sub {
+  flex: none;
+}
+
+.ph-group__sub {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+/* a chevron: down while closed, up while open */
+.ph-chev {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 4px 4px 6px;
+  border-right: 2px solid var(--ink-muted);
+  border-bottom: 2px solid var(--ink-muted);
+  transform: rotate(45deg);
+}
+
+.ph-group.is-open .ph-chev {
+  margin: 4px 4px 0 6px;
+  transform: rotate(-135deg);
+}
+
+.ph-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-3);
+}
+
+.ph-group__spec {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+/* ---- rows as small forms ---- */
+.ph-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.ph-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.ph-row + .ph-row {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.ph-row__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+.ph-row__no {
+  font-weight: 600;
+}
+
+.ph-row__amount {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.ph-row__amount .ui-num {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.ph-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sp-2);
+}
+
+.ph-unit {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.ph-unit > .ui-input {
+  flex: 1 1 auto;
+}
+
+/* units are short words ("SET", "M/D", "m²"): kept on one line, a long one is cut with an ellipsis */
+.ph-unit__text {
+  flex: none;
+  max-width: 5em;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ph-ro {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+  color: var(--ink-muted);
+}
+
+.ph-lump {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.ph-lump__note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+/* ---- 特記事項 ---- */
+.ph-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.ph-notes__title {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  letter-spacing: 0.04em;
+}
+
+.ph-notes__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+.ph-notes__line {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.ph-notes__no {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+
+/* ---- the buttons at the bottom ---- */
+.ph-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: var(--sp-2) max(var(--sp-3), env(safe-area-inset-right, 0px)) max(var(--sp-2), env(safe-area-inset-bottom, 0px))
+    max(var(--sp-3), env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.ph-bar > .ui-btn {
+  min-width: 0;
+  padding-inline: var(--sp-2);
+}
+
+/* ---- preview ---- */
+.ph-preview__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) max(var(--sp-3), env(safe-area-inset-right, 0px)) var(--sp-2)
+    max(var(--sp-3), env(safe-area-inset-left, 0px));
+}
+
+.ph-zoom {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.ph-preview__hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.ph-preview__wait,
+.ph-preview__fail {
+  margin: 0;
+  padding: var(--sp-12) var(--sp-4);
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.ph-preview__fail {
+  color: var(--danger);
+}
+
+/* The pages are the document: nothing of the app's own text settings may reach them. At 100 % they keep their size
+ * and the view scrolls sideways by itself, never the page. */
+.ph-paper {
+  flex: 1 0 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  letter-spacing: normal;
+  line-height: normal;
+  text-align: left;
+  text-transform: none;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.ph-paper.is-actual .paper-root {
+  width: max-content;
+  min-width: 100%;
+}

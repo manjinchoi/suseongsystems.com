@@ -390,7 +390,8 @@ const T = 6000;
   t.check('phone: no sideways scroll on the start screen', overPhone <= 0, `${overPhone}px too wide`);
   await phone.getByRole('textbox', { name: '이름', exact: true }).fill(USER);
   await button(phone, '파일로 열기').click();
-  t.check('phone: files mode renders the phone screen', await seen(phone.getByText('휴대폰 화면 (준비 중)')));
+  t.check('phone: files mode renders the phone screen',
+    await seen(phone.getByText('PC에서 저장한 견적 작업 파일(.json)을 열어 확인하고 고칠 수 있습니다.')));
   t.equal('phone: no desktop work frame', await phone.locator('.app-main').count(), 0);
   await collectCsp(phone);
 
