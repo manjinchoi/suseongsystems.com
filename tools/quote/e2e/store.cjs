@@ -133,6 +133,13 @@ function cspOf(htmlText) {
     window[k],
     new Promise((resolve) => { setTimeout(() => resolve({ ok: false, neverEnded: true }), 5000); }),
   ]), key);
+  /** Like t.download, but gives up after a few seconds: null when the page offers no file. */
+  const offeredFile = async (fn, p = page) => {
+    const offer = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await fn();
+    const dl = await offer;
+    return dl ? { name: dl.suggestedFilename(), bytes: fs.readFileSync(await dl.path()) } : null;
+  };
 
   // ---------------------------------------------------------------------------------------------- harness
   const appCsp = cspOf(fs.readFileSync(path.join(ROOT, 'quote', 'index.html'), 'utf8'));
@@ -229,6 +236,20 @@ function cspOf(htmlText) {
         out.pickerMode = options ? options.mode : null;
         window.showDirectoryPicker = async () => { throw new DOMException('the user closed the picker', 'AbortError'); };
         out.cancelled = await caught(() => F.pickFolder());
+        // a double click: the browser refuses a second picker while the first is open
+        let release = null;
+        let pickers = 0;
+        window.showDirectoryPicker = () => {
+          pickers += 1;
+          if (pickers > 1) return Promise.reject(new DOMException('File picker already active.', 'NotAllowedError'));
+          return new Promise((resolve) => { release = resolve; });
+        };
+        const firstHalf = caught(() => F.pickFolder());
+        out.secondHalf = await caught(() => F.pickFolder());
+        release(root);
+        const chosen = await firstHalf;
+        out.firstHalf = chosen.ok && Boolean(chosen.value) && await chosen.value.isSameEntry(root);
+        // (after the double click: a picker that is refused on its own is an error again)
         window.showDirectoryPicker = async () => { throw new DOMException('no user gesture', 'SecurityError'); };
         out.refused = await caught(() => F.pickFolder());
         window.showDirectoryPicker = undefined;
@@ -246,6 +267,7 @@ function cspOf(htmlText) {
     t.equal('pickFolder: returns the folder of the test hook', r.pickedHookFolder, true);
     deep('pickFolder: asks the browser for a read-write folder', [r.pickedBrowserFolder, r.pickerMode], [true, 'readwrite']);
     deep('pickFolder: resolves null when the user closes the picker', r.cancelled, { ok: true, value: null });
+    deep('pickFolder: the second half of a double click is no error, and the picker that is open answers the first half', [r.secondHalf, r.firstHalf], [{ ok: true, value: null }, true]);
     rejected('pickFolder: a refused picker is a StoreError "denied"', r.refused, 'denied', MSG_DENIED);
     rejected('pickFolder: a browser without folder access explains itself', r.noPicker, 'unknown');
     t.equal('restoreFolder: null before a folder is remembered', r.beforeRemember, null);
@@ -598,6 +620,53 @@ function cspOf(htmlText) {
     deep('the backup file exists after the second write and holds the previous bytes', Array.from((await t.readFile([CATALOG_BACKUP])) || []), v1);
     rejected('a catalogue open in Excel reports "locked"', b.locked, 'locked', MSG_LOCKED);
     deep('… and both files stay as they were', [b.afterLocked, Array.from((await t.readFile([CATALOG_BACKUP])) || [])], [v2, v1]);
+
+    // the same catalogue again (a double click on the button that saves it): nothing is written, so the backup
+    // keeps the last version that was different
+    const again = await page.evaluate(async ({ bytes, previous, backupName }) => {
+      const F = window.__store.folder;
+      const { caught, failing } = window.__t;
+      const dir = await F.pickFolder();
+      const out = {};
+      // (were anything written, the simulated lock would make the call fail)
+      out.outcome = await failing(FileSystemFileHandle.prototype, 'createWritable', 'NoModificationAllowedError',
+        () => caught(() => F.writeCatalogBytes(dir, new Uint8Array([7, ...bytes]).subarray(1))));
+      await caught(() => F.writeCatalogBytes(dir, new Uint8Array(bytes)));   // and once more without the lock
+      out.read = Array.from(await F.readCatalogBytes(dir));
+      out.backup = Array.from(new Uint8Array(await (await (await dir.getFileHandle(backupName)).getFile()).arrayBuffer()));
+      // "the same" means every byte: a catalogue that only begins like the one on disk, or differs in its last
+      // or its first byte, is a new one
+      await F.writeCatalogBytes(dir, new Uint8Array([...bytes, 9]));
+      out.longer = Array.from(await F.readCatalogBytes(dir));
+      await F.writeCatalogBytes(dir, new Uint8Array([...bytes, 8]));
+      out.lastByte = Array.from(await F.readCatalogBytes(dir));
+      await F.writeCatalogBytes(dir, new Uint8Array([81, ...bytes.slice(1), 8]));
+      out.firstByte = Array.from(await F.readCatalogBytes(dir));
+      // (back to the two files the checks below expect)
+      await F.writeCatalogBytes(dir, new Uint8Array(previous));
+      await F.writeCatalogBytes(dir, new Uint8Array(bytes));
+      return out;
+    }, { bytes: v2, previous: v1, backupName: CATALOG_BACKUP });
+    deep('the same catalogue again is not written a second time', [again.outcome.ok, again.read], [true, v2]);
+    deep('… so the backup keeps the last version that was different', again.backup, v1);
+    deep('a catalogue that only goes on longer than the one on disk, or differs in a single byte, is written', [again.longer, again.lastByte, again.firstByte], [
+      [...v2, 9], [...v2, 8], [81, ...v2.slice(1), 8],
+    ]);
+    deep('(the catalogue and its backup are as before)', [Array.from((await t.readFile([CATALOG])) || []), Array.from((await t.readFile([CATALOG_BACKUP])) || [])], [v2, v1]);
+
+    // a catalogue that some accident left empty is not worth keeping: the last good copy stays where it is
+    const c = await page.evaluate(async ({ fileName, bytes }) => {
+      const F = window.__store.folder;
+      const dir = await F.pickFolder();
+      const emptied = await (await dir.getFileHandle(fileName)).createWritable();
+      await emptied.close();   // the catalogue is now a file of 0 bytes
+      const out = { emptied: Array.from(await F.readCatalogBytes(dir)) };
+      await F.writeCatalogBytes(dir, new Uint8Array(bytes));
+      out.read = Array.from(await F.readCatalogBytes(dir));
+      return out;
+    }, { fileName: CATALOG, bytes: v2 });
+    deep('an emptied catalogue is written anew', [c.emptied, c.read], [[], v2]);
+    deep('… and the empty file does not take the place of the last good copy', Array.from((await t.readFile([CATALOG_BACKUP])) || []), v1);
     deep('the folder holds exactly the agreed names', await t.listDir(), [WORK, SETTINGS_FILE, CATALOG, CATALOG_BACKUP].sort());
   });
 
@@ -873,15 +942,98 @@ function cspOf(htmlText) {
     deep('openFiles: resolves [] when the user cancels', await kept(), { ok: true, value: [] });
     t.equal('openFiles: no input is left after a cancel', await inputs(), 0);
 
+    // a double click: one chooser only, and what the user chooses in it reaches the first call
+    await page.evaluate((o) => {
+      const button = document.getElementById('gesture');
+      let clicks = 0;
+      const onClick = () => {
+        clicks += 1;
+        window[clicks === 1 ? '__firstHalf' : '__secondHalf'] = window.__t.caught(
+          async () => (await window.__store.files.openFiles(o)).map((f) => f.name),
+        );
+        if (clicks === 2) button.removeEventListener('click', onClick);
+      };
+      button.addEventListener('click', onClick);
+    }, { accept: '.json', multiple: false });
+    const [onlyChooser] = await Promise.all([page.waitForEvent('filechooser'), page.dblclick('#gesture')]);
+    deep('openFiles: the second half of a double click asks for no second chooser', [await kept('__secondHalf'), await inputs()], [{ ok: true, value: [] }, 1]);
+    await onlyChooser.setFiles([{ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('{}') }]);
+    deep('… and the file chosen in the one chooser reaches the first half', [await kept('__firstHalf'), await inputs()], [{ ok: true, value: ['a.json'] }, 0]);
+
+    // a browser that does not tell when a chooser is cancelled: a second later the user tries again
     await arm({ accept: '.json', multiple: false });
     await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
-    await page.evaluate(() => { window.__abandoned = window.__click; });
+    await page.evaluate(() => {
+      window.__abandoned = window.__click;
+      const real = performance.now.bind(performance);
+      performance.now = () => real() + 1000;   // the clock of the page runs a second ahead from here
+    });
     await arm({ accept: '.json', multiple: false });
     const [second] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
+    await page.evaluate(() => { delete performance.now; });
     deep('openFiles: a chooser that never answered is settled by the next one', await kept('__abandoned'), { ok: true, value: [] });
     await second.setFiles([{ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('{}') }]);
     const afterSecond = await kept();
     deep('… and the next one works', [afterSecond.ok && afterSecond.value.length, await inputs()], [1, 0]);
+
+    // a new request while a chosen file is still being read does not take that file away
+    await arm({ accept: '.xlsx', multiple: false });
+    const [slow] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
+    await page.evaluate(() => {
+      const real = Blob.prototype.arrayBuffer;
+      const gate = new Promise((resolve) => { window.__releaseRead = resolve; });
+      window.__restoreBlob = () => { Blob.prototype.arrayBuffer = real; };
+      Blob.prototype.arrayBuffer = function arrayBuffer() {
+        return gate.then(() => real.call(this));
+      };
+      window.__reading = window.__click;
+      const now = performance.now.bind(performance);
+      performance.now = () => now() + 1000;   // well after the chooser was opened
+    });
+    await slow.setFiles([{ name: '읽는 중인 파일.xlsx', mimeType: XLSX_MIME, buffer: x1 }]);
+    await arm({ accept: '.xlsx', multiple: false });
+    const [next] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
+    await page.evaluate(() => {
+      delete performance.now;
+      window.__releaseRead();
+    });
+    deep('openFiles: a request made while a chosen file is still being read does not take it away', await kept('__reading'), {
+      ok: true, value: [{ name: '읽는 중인 파일.xlsx', isBytes: true, bytes: Array.from(x1) }],
+    });
+    await page.evaluate(() => window.__restoreBlob());
+    await next.setFiles([{ name: '그다음 파일.xlsx', mimeType: XLSX_MIME, buffer: x2 }]);
+    const afterReading = await kept();
+    deep('… and the new request gets its own file', [afterReading.ok && afterReading.value.map((f) => f.name), await inputs()], [['그다음 파일.xlsx'], 0]);
+
+    // exactly where the line is: up to a second after an unanswered chooser a new request is a double click
+    const line = await page.evaluate(async () => {
+      const { openFiles } = window.__store.files;
+      const count = () => document.querySelectorAll('input[type="file"]').length;
+      const soon = (promise) => Promise.race([promise, new Promise((resolve) => { setTimeout(() => resolve('never ended'), 2000); })]);
+      let time = 80000;
+      HTMLInputElement.prototype.click = () => {};   // no chooser is asked for: only the bookkeeping is looked at
+      performance.now = () => time;                  // a clock the check moves by hand
+      try {
+        const first = openFiles({ accept: '.json' });
+        time += 999;
+        const within = openFiles({ accept: '.json' });
+        const out = { within: await soon(within), inputsWithin: count() };
+        time += 1;
+        const later = openFiles({ accept: '.json' });
+        out.first = await soon(first);
+        out.inputsLater = count();
+        for (const input of document.querySelectorAll('input[type="file"]')) input.dispatchEvent(new Event('cancel'));
+        out.later = await soon(later);
+        out.inputsAtTheEnd = count();
+        return out;
+      } finally {
+        delete performance.now;                      // the browser's own clock and click are on the prototypes above
+        delete HTMLInputElement.prototype.click;
+      }
+    });
+    deep('openFiles: 999 ms after an unanswered chooser a request is still a double click, at 1000 ms the old chooser counts as abandoned', line, {
+      within: [], inputsWithin: 1, first: [], inputsLater: 1, later: [], inputsAtTheEnd: 0,
+    });
 
     await arm({ accept: '.xlsx', multiple: true });
     const [mixed] = await Promise.all([page.waitForEvent('filechooser'), page.click('#gesture')]);
@@ -961,11 +1113,21 @@ function cspOf(htmlText) {
           return 0;
         };
         window.__address = { seen, real };
+        // The browser's save dialog must not be asked for while the hook is there.
+        const ownPicker = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
+        let dialogs = 0;
+        window.showSaveFilePicker = async () => {
+          dialogs += 1;
+          throw new DOMException('not expected: the test hook is there', 'AbortError');
+        };
         const part = new Uint8Array([9, 9, ...bytes, 9]).subarray(2, 2 + bytes.length);   // bytes that sit inside a larger buffer
-        return window.__store.files.saveBytes(name, part, mime);
+        return window.__store.files.saveBytes(name, part, mime).then((outcome) => ({ outcome, dialogs })).finally(() => {
+          if (ownPicker) Object.defineProperty(window, 'showSaveFilePicker', ownPicker);
+          else delete window.showSaveFilePicker;
+        });
       }, { name: outName, bytes: outBytes, mime: XLSX_MIME });
     });
-    t.equal('saveBytes: "downloaded" with the test hook', result, 'downloaded');
+    deep('saveBytes: "downloaded" with the test hook, without asking for the save dialog', result, { outcome: 'downloaded', dialogs: 0 });
     t.equal('saveBytes: the download carries the suggested name', got.name, outName);
     deep('saveBytes: the download carries the bytes', Array.from(got.bytes), outBytes);
     t.equal('saveBytes: no link is left in the page', await page.evaluate(() => document.querySelectorAll('a[download]').length), 0);
@@ -992,15 +1154,35 @@ function cspOf(htmlText) {
       const own = Object.getOwnPropertyDescriptor(window, 'showSaveFilePicker');
       const root = await navigator.storage.getDirectory();
       const target = '고른 자리.xlsx';
-      const read = async () => {
+      const read = async (fileName = target) => {
         try {
-          return Array.from(new Uint8Array(await (await (await root.getFileHandle(target)).getFile()).arrayBuffer()));
+          return Array.from(new Uint8Array(await (await (await root.getFileHandle(fileName)).getFile()).arrayBuffer()));
         } catch {
           return null;   // the file is not there
         }
       };
+      /** Runs fn while a download is only noted, not carried out: how fn ended and what the page offered. */
+      const noted = async (fn) => {
+        const offered = { name: null, blob: null };
+        const realCreate = URL.createObjectURL;
+        HTMLAnchorElement.prototype.click = function click() { offered.name = this.download; };
+        URL.createObjectURL = (blob) => {
+          offered.blob = blob;
+          return realCreate.call(URL, blob);
+        };
+        try {
+          const outcome = await fn();
+          const bytesOffered = offered.blob ? Array.from(new Uint8Array(await offered.blob.arrayBuffer())) : null;
+          return { outcome, name: offered.name, bytes: bytesOffered };
+        } finally {
+          delete HTMLAnchorElement.prototype.click;   // the browser's own click is on the prototype above
+          URL.createObjectURL = realCreate;
+        }
+      };
       const out = {};
+      let time = 60000;
       delete window.__SS_QUOTE_TEST__;
+      performance.now = () => time;   // a clock the check moves by hand: how long a dialog stayed open
       try {
         let seen = null;
         window.showSaveFilePicker = async (options) => { seen = options; return root.getFileHandle(target, { create: true }); };
@@ -1010,8 +1192,21 @@ function cspOf(htmlText) {
         out.savedBuffer = await caught(() => saveBytes(name, new Uint8Array([...bytes, 77]).buffer, mime));
         out.writtenBuffer = await read();
         await saveBytes(name, new Uint8Array(bytes), mime);
-        window.showSaveFilePicker = async () => { throw new DOMException('the user closed the dialog', 'AbortError'); };
-        out.cancelled = await caught(() => saveBytes(name, new Uint8Array([1]), mime));
+        const closedAfter = (ms) => async () => {
+          time += ms;
+          throw new DOMException('The user aborted a request.', 'AbortError');
+        };
+        window.showSaveFilePicker = closedAfter(200);
+        out.cancelled = await noted(() => caught(() => saveBytes(name, new Uint8Array([1]), mime)));
+        // sooner than anyone could close a dialog: the browser did not show one (blocked by a policy, a phone app)
+        window.showSaveFilePicker = closedAfter(199);
+        out.neverShown = await noted(() => caught(() => saveBytes(name, new Uint8Array(bytes), mime)));
+        // a dialog the browser refuses is never a cancel, however long the refusal took
+        window.showSaveFilePicker = async () => {
+          time += 5000;
+          throw new DOMException('User activation required.', 'NotAllowedError');
+        };
+        out.refusedLate = await noted(() => caught(() => saveBytes(name, new Uint8Array(bytes), mime)));
         window.showSaveFilePicker = async () => root.getFileHandle(target);
         out.locked = await failing(FileSystemWritableFileStream.prototype, 'close', 'NoModificationAllowedError',
           () => caught(() => saveBytes(name, new Uint8Array([1]), mime)));
@@ -1035,7 +1230,25 @@ function cspOf(htmlText) {
           () => caught(() => saveBytes(name, new Uint8Array(bytes), mime)));
         out.freshLeft = await root.getFileHandle(fresh).then(() => true, () => false);
         if (out.freshLeft) await root.removeEntry(fresh);
+        // a double click: the browser refuses a second dialog while the first is open
+        const twice = '두 번 누른 자리.xlsx';
+        let release = null;
+        let dialogs = 0;
+        window.showSaveFilePicker = () => {
+          dialogs += 1;
+          if (dialogs > 1) return Promise.reject(new DOMException('File picker already active.', 'NotAllowedError'));
+          return new Promise((resolve) => { release = resolve; });
+        };
+        const firstHalf = caught(() => saveBytes(name, new Uint8Array([...bytes, 1]), mime));
+        out.secondHalf = await noted(() => caught(() => saveBytes(name, new Uint8Array([...bytes, 2]), mime)));
+        release(await root.getFileHandle(twice, { create: true }));
+        out.firstHalf = [await firstHalf, await read(twice)];
+        await root.removeEntry(twice).catch(() => {});
+        // (after the double click: a dialog that is refused on its own is a download again)
+        window.showSaveFilePicker = async () => { throw new DOMException('User activation required.', 'NotAllowedError'); };
+        out.afterDouble = await noted(() => caught(() => saveBytes(name, new Uint8Array(bytes), mime)));
       } finally {
+        delete performance.now;   // the browser's own clock is on the prototype above
         if (own) Object.defineProperty(window, 'showSaveFilePicker', own);
         else delete window.showSaveFilePicker;
         window.__SS_QUOTE_TEST__ = hook;
@@ -1046,13 +1259,20 @@ function cspOf(htmlText) {
     deep('saveBytes: "saved" through the save dialog, bytes in the chosen file', [picker.saved, picker.written], [{ ok: true, value: 'saved' }, outBytes]);
     deep('saveBytes: an ArrayBuffer is taken as well', [picker.savedBuffer, picker.writtenBuffer], [{ ok: true, value: 'saved' }, [...outBytes, 77]]);
     deep('saveBytes: the dialog gets the suggested name and the file type', [picker.options.suggestedName, picker.options.types], [outName, [{ accept: { [XLSX_MIME]: ['.xlsx'] } }]]);
-    deep('saveBytes: "cancelled" when the user closes the dialog', picker.cancelled, { ok: true, value: 'cancelled' });
+    const nothingOffered = (value) => ({ outcome: { ok: true, value }, name: null, bytes: null });
+    const offeredAsDownload = { outcome: { ok: true, value: 'downloaded' }, name: outName, bytes: outBytes };
+    deep('saveBytes: "cancelled" when the user closes the dialog, and nothing is downloaded', picker.cancelled, nothingOffered('cancelled'));
+    deep('saveBytes: a dialog "closed" within 0.2 s was never shown: the file is downloaded instead', picker.neverShown, offeredAsDownload);
+    deep('saveBytes: a dialog the browser refuses is a download however long the refusal took', picker.refusedLate, offeredAsDownload);
     rejected('saveBytes: a target open in Excel reports "locked"', picker.locked, 'locked', MSG_LOCKED);
     deep('… and the target keeps its content', picker.afterLocked, outBytes);
     rejected('saveBytes: a place the browser may not write to asks for another place', picker.refused, 'denied', '이 위치에는 저장하지 못했습니다. 다른 위치를 골라 주세요.');
     rejected('saveBytes: a save the disk did not take completely is reported', picker.short, 'unknown', '저장한 파일을 확인하지 못했습니다. 다시 저장하세요.');
     rejected('saveBytes: a full disk reports "quota"', picker.full, 'quota');
     t.equal('… and the file the dialog made for this save is not left behind empty', picker.freshLeft, false);
+    deep('saveBytes: the second half of a double click neither downloads the file nor fails', picker.secondHalf, nothingOffered('cancelled'));
+    deep('… and the dialog that is open saves the first half', picker.firstHalf, [{ ok: true, value: 'saved' }, [...outBytes, 1]]);
+    deep('… and afterwards a dialog the browser refuses is a download again', picker.afterDouble, offeredAsDownload);
 
     let result2 = null;
     const got2 = await t.download(async () => {
@@ -1071,6 +1291,28 @@ function cspOf(htmlText) {
       });
     });
     deep('saveBytes: when the dialog cannot be shown the file is downloaded instead', [result2, got2.name, got2.bytes.toString('utf8')], ['downloaded', NAME, '{}\n']);
+
+    // The real thing, as a check without the hook meets it (files mode on a phone layout): this headless browser
+    // refuses the save dialog at once, and the file reaches the user all the same.
+    let real = null;
+    let realOutcome = null;
+    await page.evaluate(({ name, bytes, mime }) => {
+      window.__hookAside = window.__SS_QUOTE_TEST__;
+      delete window.__SS_QUOTE_TEST__;
+      window.__t.onClick(() => window.__store.files.saveBytes(name, new Uint8Array(bytes), mime));
+    }, { name: outName, bytes: outBytes, mime: XLSX_MIME });
+    try {
+      real = await offeredFile(() => page.click('#gesture'));
+      realOutcome = await kept();
+    } finally {
+      await page.evaluate(() => {
+        window.__SS_QUOTE_TEST__ = window.__hookAside;
+        delete window.__hookAside;
+      });
+    }
+    deep('saveBytes: the save dialog this headless browser refuses at once ends as a download too', [realOutcome, real && real.name, real && Array.from(real.bytes)], [
+      { ok: true, value: 'downloaded' }, outName, outBytes,
+    ]);
 
     // nothing to save: no dialog, no download, no empty file for the user to send on
     const nothing = await page.evaluate(async (mime) => {

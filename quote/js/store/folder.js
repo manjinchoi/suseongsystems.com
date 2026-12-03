@@ -213,11 +213,18 @@ export function folderSupported() {
   return Boolean(testHook()) || typeof globalThis.showDirectoryPicker === 'function';
 }
 
+/** How many folder pickers have not answered yet. */
+let folderPickers = 0;
+
 /**
  * Lets the user pick the work folder. Call it from a click handler.
- * @returns {Promise<FileSystemDirectoryHandle|null>} null when the user closes the picker without choosing
+ * @returns {Promise<FileSystemDirectoryHandle|null>} null when the user closes the picker without choosing (also
+ *   the answer to the second half of a double click, while the picker of the first half is open).
+ *   Rejects with StoreError 'denied' when the browser refuses to show the picker and 'unknown' when it has none.
  */
 export async function pickFolder() {
+  const pickerOpen = folderPickers > 0;
+  folderPickers += 1;
   try {
     const hook = testHook();
     if (hook) return await hook.pickDir();
@@ -225,7 +232,12 @@ export async function pickFolder() {
     return await globalThis.showDirectoryPicker({ id: PICKER_ID, mode: 'readwrite' });
   } catch (err) {
     if (err && err.name === 'AbortError') return null;
+    // The second half of a double click: the browser refuses a second picker while the first one is open.
+    // That is not an error to show; the picker that is open answers the first call.
+    if (pickerOpen) return null;
     throw toStoreError(err);
+  } finally {
+    folderPickers -= 1;
   }
 }
 
@@ -477,9 +489,18 @@ export async function readCatalogBytes(dir) {
   }, { gone: MSG_FOLDER_GONE });
 }
 
+function sameBytes(a, b) {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * Writes 품목단가표.xlsx. The file that is there now is first copied to 품목단가표_이전.xlsx; when that copy cannot
- * be made the catalogue is not touched.
+ * be made the catalogue is not touched. The copy is the only way back, so it is never given away for nothing:
+ * bytes that are already on disk (a double click) are not written again, and a file of 0 bytes is not copied.
  * @param {FileSystemDirectoryHandle} dir
  * @param {Uint8Array} bytes  no bytes at all are refused (StoreError 'unknown') and nothing is written
  * @returns {Promise<void>}
@@ -487,8 +508,10 @@ export async function readCatalogBytes(dir) {
 export async function writeCatalogBytes(dir, bytes) {
   await guarded(async () => {
     const data = bytesToSave(bytes);
-    const current = await orNull(async () => (await dir.getFileHandle(CATALOG_FILE)).getFile());
-    if (current) await putFile(dir, CATALOG_BACKUP_FILE, new Uint8Array(await current.arrayBuffer()));
+    const file = await orNull(async () => (await dir.getFileHandle(CATALOG_FILE)).getFile());
+    const current = file ? new Uint8Array(await file.arrayBuffer()) : null;
+    if (current && sameBytes(current, data)) return;
+    if (current && current.byteLength > 0) await putFile(dir, CATALOG_BACKUP_FILE, current);
     await putFile(dir, CATALOG_FILE, data);
   }, { gone: MSG_FOLDER_GONE });
 }
