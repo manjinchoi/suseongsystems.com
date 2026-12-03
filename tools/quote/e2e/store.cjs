@@ -389,7 +389,10 @@ function cspOf(htmlText) {
       const out = {};
       out.asNew = await F.writeQuoteFile(dir, name, myQuote, { expect: null });
       out.diskAfterAsNew = await readText(['견적작업', name]);
-      out.other = await F.writeQuoteFile(dir, name, otherQuote, { force: true });        // the second writer
+      // the second writer: another PC puts its version into the folder
+      const theirs = await (await (await dir.getDirectoryHandle('견적작업')).getFileHandle(name)).createWritable();
+      await theirs.write(`${JSON.stringify(otherQuote, null, 1)}\n`);
+      await theirs.close();
       out.stale = await F.writeQuoteFile(dir, name, myQuote, { expect: stamp });
       out.diskAfterStale = await readText(['견적작업', name]);
       out.forced = await F.writeQuoteFile(dir, name, myQuote, { expect: stamp, force: true });
@@ -483,6 +486,128 @@ function cspOf(htmlText) {
     ]);
     lastStamp = forced2.stamp;
     deep('second tab: no security-policy violations', await page2.evaluate(() => window.__SS_CSP__ || []), []);
+  });
+
+  // --------------------------------------------------------------------- the same tab saving more than once
+  await section('own saves', async () => {
+    const versions = [331000, 332000, 333000, 334000, 335000, 336000, 337000, 338000, 339000, 340000].map(
+      (price, i) => quote({ savedBy: '작성자A', savedAt: `2026-12-03T05:10:0${i}.000Z`, price }),
+    );
+    const r = await page.evaluate(async ({ name, v, settings }) => {
+      const F = window.__store.folder;
+      const { caught, overlapping, readText } = window.__t;
+      const dir = await F.pickFolder();
+      const work = await dir.getDirectoryHandle('견적작업');
+      const text = (q) => `${JSON.stringify(q, null, 1)}\n`;
+      const onDisk = async (q) => (await readText(['견적작업', name])) === text(q);
+      const opened = async () => (await F.readQuoteFile(dir, name)).stamp;
+      const out = {};
+
+      // the same save asked for twice (a double click): the second still carries the stamp from before the first
+      let stamp = await opened();
+      out.twice = [await F.writeQuoteFile(dir, name, v[0], { expect: stamp }), await F.writeQuoteFile(dir, name, v[1], { expect: stamp })];
+      out.afterTwice = await onDisk(v[1]);
+
+      // a save that reached the disk while its answer got lost on the way back: saving again is no conflict
+      stamp = await opened();
+      const realClose = FileSystemWritableFileStream.prototype.close;
+      FileSystemWritableFileStream.prototype.close = async function close() {
+        await realClose.call(this);
+        throw new DOMException('simulated by the test', 'NetworkError');
+      };
+      try {
+        out.lost = await caught(() => F.writeQuoteFile(dir, name, v[2], { expect: stamp }));
+      } finally {
+        FileSystemWritableFileStream.prototype.close = realClose;
+      }
+      out.reachedDisk = await onDisk(v[2]);
+      out.afterLost = await F.writeQuoteFile(dir, name, v[3], { expect: stamp });
+
+      // an older save of this tab that somebody put back into the folder is somebody's doing: a conflict as ever
+      stamp = await opened();
+      const fourth = await F.writeQuoteFile(dir, name, v[4], { expect: stamp });
+      const fifth = await F.writeQuoteFile(dir, name, v[5], { expect: fourth.stamp });
+      const restorer = await (await work.getFileHandle(name)).createWritable();
+      await restorer.write(text(v[4]));
+      await restorer.close();
+      out.putBack = await F.writeQuoteFile(dir, name, v[6], { expect: fifth.stamp });
+
+      // a file without a save time (a damaged one has none) is never taken for an own save, not even after this
+      // tab saved a quote that carried none
+      const bare = '저장 시각 없는 견적.json';
+      const noTime = { ...v[0], meta: { ...v[0].meta, savedAt: undefined } };
+      out.bareSaved = (await F.writeQuoteFile(dir, bare, noTime, { expect: null })).ok;
+      const breaker = await (await work.getFileHandle(bare)).createWritable();
+      await breaker.write('{ "format": "ss-quote", "meta": {');
+      await breaker.close();
+      out.overDamaged = await F.writeQuoteFile(dir, bare, v[0], { expect: { savedAt: '2026-12-03T00:00:00.000Z' } });
+      await work.removeEntry(bare);
+
+      // two saves on their way at the same time go one after the other; the one asked for last is what stays
+      // (and what is saved is the quote as it was when the save was asked for, not as it is when its turn comes)
+      stamp = await opened();
+      out.together = await overlapping(
+        () => F.writeQuoteFile(dir, name, v[6], { expect: stamp }),
+        () => {
+          const editedOn = structuredClone(v[7]);
+          const saving = F.writeQuoteFile(dir, name, editedOn, { expect: stamp });
+          editedOn.header.project = '저장을 누른 뒤에 고친 공사명';
+          editedOn.meta.savedAt = '2026-12-03T05:10:59.000Z';
+          return saving;
+        },
+      );
+      out.afterTogether = await onDisk(v[7]);
+
+      // a save that is held up does not hold up the save of another quote
+      stamp = await opened();
+      const another = '다른 견적.json';
+      out.apart = await overlapping(
+        () => F.writeQuoteFile(dir, name, v[8], { expect: stamp }),
+        () => F.writeQuoteFile(dir, another, v[9], { expect: null }),
+        10000, // it does not wait: the check goes on as soon as the other file is opened for writing
+      );
+      await F.deleteQuoteFile(dir, another);
+      out.stamp = await opened();
+
+      // the settings the same way
+      out.settingsTogether = await overlapping(
+        () => F.writeSettings(dir, { ...settings, approver: '먼저 누른 저장' }),
+        () => {
+          const editedOn = { ...settings, approver: '나중에 누른 저장' };
+          const saving = F.writeSettings(dir, editedOn);
+          editedOn.approver = '저장을 누른 뒤에 고친 이름';
+          return saving;
+        },
+      );
+      out.settingsAfter = (await F.readSettings(dir)).data.approver;
+      await F.writeSettings(dir, settings);
+      return out;
+    }, { name: NAME, v: versions, settings: SETTINGS });
+    const savedAs = (q) => ({ ok: true, savedAt: q.meta.savedAt });
+    const brief = (result) => (result && result.ok ? { ok: true, savedAt: result.stamp.savedAt } : result);
+    const briefly = (outcome) => (outcome && outcome.ok ? brief(outcome.value) : outcome);
+    deep('a save asked for twice (a double click) is no conflict with oneself', [r.twice.map(brief), r.afterTwice], [
+      [savedAs(versions[0]), savedAs(versions[1])], true,
+    ]);
+    rejected('a save whose answer gets lost on the way back is reported as failed', r.lost, 'unknown');
+    deep('… and saving again is no conflict with what did reach the disk', [r.reachedDisk, brief(r.afterLost)], [true, savedAs(versions[3])]);
+    deep('an older save of this tab that somebody put back is a conflict as ever', r.putBack, {
+      ok: false, conflict: { savedAt: versions[4].meta.savedAt, savedBy: '작성자A' },
+    });
+    deep('a damaged file is a conflict also after this tab saved a quote without a save time', [r.bareSaved, r.overDamaged], [
+      true, { ok: false, conflict: { savedAt: null, savedBy: null } },
+    ]);
+    deep('two saves of one quote on their way at the same time go one after the other', [r.together.writersMeanwhile, r.together.outcomes.map(briefly)], [
+      1, [savedAs(versions[6]), savedAs(versions[7])],
+    ]);
+    t.equal('… and the one asked for last is what stays on disk', r.afterTogether, true);
+    deep('a save that is held up does not hold up the save of another quote', [r.apart.writersMeanwhile, r.apart.outcomes.map(briefly)], [
+      2, [savedAs(versions[8]), savedAs(versions[9])],
+    ]);
+    deep('two saves of the settings at the same time: the one asked for last stays', [r.settingsTogether.writersMeanwhile, r.settingsTogether.outcomes.map((o) => o.ok), r.settingsAfter], [
+      1, [true, true], '나중에 누른 저장',
+    ]);
+    lastStamp = r.stamp;
   });
 
   // ------------------------------------------------------------------------- storage that fails mid-way
@@ -667,6 +792,25 @@ function cspOf(htmlText) {
     }, { fileName: CATALOG, bytes: v2 });
     deep('an emptied catalogue is written anew', [c.emptied, c.read], [[], v2]);
     deep('… and the empty file does not take the place of the last good copy', Array.from((await t.readFile([CATALOG_BACKUP])) || []), v1);
+
+    // two saves of the catalogue on their way at the same time go one after the other
+    const both = await page.evaluate(async ({ bytes, previous, backupName }) => {
+      const F = window.__store.folder;
+      const dir = await F.pickFolder();
+      const out = await window.__t.overlapping(
+        () => F.writeCatalogBytes(dir, new Uint8Array([...bytes, 1])),
+        () => F.writeCatalogBytes(dir, new Uint8Array([...bytes, 2])),
+      );
+      out.read = Array.from(await F.readCatalogBytes(dir));
+      out.backup = Array.from(new Uint8Array(await (await (await dir.getFileHandle(backupName)).getFile()).arrayBuffer()));
+      // (back to the two files the checks below expect)
+      await F.writeCatalogBytes(dir, new Uint8Array(previous));
+      await F.writeCatalogBytes(dir, new Uint8Array(bytes));
+      return out;
+    }, { bytes: v2, previous: v1, backupName: CATALOG_BACKUP });
+    deep('two saves of the catalogue at the same time: the one asked for last stays, with the earlier one as its backup', [
+      both.writersMeanwhile, both.outcomes.map((o) => o.ok), both.read, both.backup,
+    ], [1, [true, true], [...v2, 2], [...v2, 1]]);
     deep('the folder holds exactly the agreed names', await t.listDir(), [WORK, SETTINGS_FILE, CATALOG, CATALOG_BACKUP].sort());
   });
 

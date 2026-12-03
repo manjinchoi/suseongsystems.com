@@ -201,6 +201,20 @@ async function putFile(parent, name, bytes) {
   }
 }
 
+/** For each file (by its path in the folder) the end of the write that was asked for last. */
+const turns = new Map();
+
+/**
+ * Runs `work` once every earlier write of the same file from this tab has ended (a save button clicked twice, a
+ * save asked for again while the first is still on its way to a slow share). Two writes at the same time would
+ * leave whichever content the disk happened to take last, and both would be reported as saved.
+ */
+function inTurn(path, work) {
+  const run = (turns.get(path) || Promise.resolve()).then(work);
+  turns.set(path, run.then(() => {}, () => {})); // the next one waits for the end, whichever way it ends
+  return run;
+}
+
 function testHook() {
   return globalThis.__SS_QUOTE_TEST__ || null;
 }
@@ -323,14 +337,15 @@ export async function readSettings(dir) {
 }
 
 /**
- * Writes 설정.json (pretty-printed, 1-space indent).
+ * Writes 설정.json (pretty-printed, 1-space indent). Writes that are asked for while one is on its way take turns.
  * @param {FileSystemDirectoryHandle} dir
  * @param {object} settings  anything that is not an object is refused (StoreError 'unknown') and nothing is written
  * @returns {Promise<void>}
  */
 export async function writeSettings(dir, settings) {
   await guarded(async () => {
-    await putFile(dir, SETTINGS_FILE, jsonBytes(settings));
+    const bytes = jsonBytes(settings); // the settings as they are now, not when their turn comes
+    await inTurn(SETTINGS_FILE, () => putFile(dir, SETTINGS_FILE, bytes));
   }, { gone: MSG_FOLDER_GONE });
 }
 
@@ -381,11 +396,26 @@ export async function readQuoteFile(dir, name) {
   }, { gone: MSG_QUOTE_GONE });
 }
 
-function conflictOf(onDisk, expect) {
+/**
+ * The meta.savedAt values this tab itself has put into each quote file: the one of its last save that went
+ * through, and those of every try since. A file that carries one of them was not saved by anybody else.
+ */
+const ownSaves = new Map();
+
+function isOwnSave(name, savedAt) {
+  const own = ownSaves.get(name);
+  return Boolean(own) && own.has(savedAt);
+}
+
+function conflictOf(name, onDisk, expect) {
   if (!expect) return onDisk ? { exists: true, savedAt: onDisk.savedAt, savedBy: onDisk.savedBy } : null;
   if (!onDisk) return { deleted: true };
   const expected = typeof expect.savedAt === 'string' ? expect.savedAt : null;
-  return onDisk.savedAt === expected ? null : { savedAt: onDisk.savedAt, savedBy: onDisk.savedBy };
+  if (onDisk.savedAt === expected) return null;
+  // What this tab saved itself is not somebody else's work: a save asked for twice (the second call still
+  // carries the stamp from before the first), or a save that reached the disk while its answer got lost.
+  if (isOwnSave(name, onDisk.savedAt)) return null;
+  return { savedAt: onDisk.savedAt, savedBy: onDisk.savedBy };
 }
 
 /**
@@ -394,9 +424,13 @@ function conflictOf(onDisk, expect) {
  *  - expect = null (a new file): an existing file is a conflict { exists: true, savedAt, savedBy };
  *  - expect = the stamp from readQuoteFile / the last writeQuoteFile: a missing file is a conflict { deleted: true },
  *    a file with another meta.savedAt is a conflict { savedAt, savedBy } (who saved it, taken from the file;
- *    null when the file on disk cannot be parsed);
+ *    null when the file on disk cannot be parsed). A file that carries the savedAt this tab itself saved last
+ *    is no conflict, whatever stamp the caller holds: the same save asked for twice, or a save that reached the
+ *    disk while its answer got lost;
  *  - force = true skips the comparison and overwrites.
  * Setting quote.meta.savedAt / savedBy before the call is the caller's job.
+ * Saves of one file that are asked for while another is still on its way take turns, and each writes the quote as
+ * it was when it was asked for.
  * @param {FileSystemDirectoryHandle} dir
  * @param {string} name  file name inside 견적작업 (the folder is created on the first save)
  * @param {object} quote  anything that is not an object is refused (StoreError 'unknown') and nothing is written
@@ -406,20 +440,29 @@ function conflictOf(onDisk, expect) {
  */
 export async function writeQuoteFile(dir, name, quote, { expect = null, force = false } = {}) {
   return guarded(async () => {
-    const bytes = jsonBytes(quote);
-    let work = await findWorkDir(dir);
-    if (!force) {
-      const handle = work ? await orNull(() => work.getFileHandle(name)) : null;
-      const onDisk = handle ? await orNull(() => readJson(handle)) : null;
-      const conflict = conflictOf(
-        onDisk ? { savedAt: metaText(onDisk.data, 'savedAt'), savedBy: metaText(onDisk.data, 'savedBy') } : null,
-        expect,
-      );
-      if (conflict) return { ok: false, conflict };
-    }
-    if (!work) work = await dir.getDirectoryHandle(WORK_DIR, { create: true });
-    const file = await putFile(work, name, bytes);
-    return { ok: true, stamp: stampOf(file, metaText(quote, 'savedAt')) };
+    const bytes = jsonBytes(quote); // the quote as it is now, not when its turn comes
+    const savedAt = metaText(quote, 'savedAt');
+    return inTurn(`${WORK_DIR}/${name}`, async () => {
+      let work = await findWorkDir(dir);
+      if (!force) {
+        const handle = work ? await orNull(() => work.getFileHandle(name)) : null;
+        const onDisk = handle ? await orNull(() => readJson(handle)) : null;
+        const conflict = conflictOf(
+          name,
+          onDisk ? { savedAt: metaText(onDisk.data, 'savedAt'), savedBy: metaText(onDisk.data, 'savedBy') } : null,
+          expect,
+        );
+        if (conflict) return { ok: false, conflict };
+      }
+      if (!work) work = await dir.getDirectoryHandle(WORK_DIR, { create: true });
+      // From here on the file may carry this savedAt, even when the answer of the disk never arrives.
+      // A quote without a savedAt is not remembered: a damaged file has none either and must stay a conflict.
+      const own = savedAt === null ? [] : [savedAt];
+      ownSaves.set(name, new Set([...(ownSaves.get(name) || []), ...own]));
+      const file = await putFile(work, name, bytes);
+      ownSaves.set(name, new Set(own));
+      return { ok: true, stamp: stampOf(file, savedAt) };
+    });
   }, { gone: MSG_FOLDER_GONE });
 }
 
@@ -501,6 +544,7 @@ function sameBytes(a, b) {
  * Writes 품목단가표.xlsx. The file that is there now is first copied to 품목단가표_이전.xlsx; when that copy cannot
  * be made the catalogue is not touched. The copy is the only way back, so it is never given away for nothing:
  * bytes that are already on disk (a double click) are not written again, and a file of 0 bytes is not copied.
+ * Writes that are asked for while one is on its way take turns.
  * @param {FileSystemDirectoryHandle} dir
  * @param {Uint8Array} bytes  no bytes at all are refused (StoreError 'unknown') and nothing is written
  * @returns {Promise<void>}
@@ -508,10 +552,12 @@ function sameBytes(a, b) {
 export async function writeCatalogBytes(dir, bytes) {
   await guarded(async () => {
     const data = bytesToSave(bytes);
-    const file = await orNull(async () => (await dir.getFileHandle(CATALOG_FILE)).getFile());
-    const current = file ? new Uint8Array(await file.arrayBuffer()) : null;
-    if (current && sameBytes(current, data)) return;
-    if (current && current.byteLength > 0) await putFile(dir, CATALOG_BACKUP_FILE, current);
-    await putFile(dir, CATALOG_FILE, data);
+    await inTurn(CATALOG_FILE, async () => {
+      const file = await orNull(async () => (await dir.getFileHandle(CATALOG_FILE)).getFile());
+      const current = file ? new Uint8Array(await file.arrayBuffer()) : null;
+      if (current && sameBytes(current, data)) return;
+      if (current && current.byteLength > 0) await putFile(dir, CATALOG_BACKUP_FILE, current);
+      await putFile(dir, CATALOG_FILE, data);
+    });
   }, { gone: MSG_FOLDER_GONE });
 }

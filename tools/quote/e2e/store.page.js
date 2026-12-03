@@ -23,7 +23,10 @@ async function caught(fn) {
   }
 }
 
-/** While fn runs, target[method] rejects with a DOMException of the given name (a file locked by Excel, a full disk …). */
+/**
+ * While fn runs, target[method] rejects with a DOMException of the given name (a file locked by Excel, a full
+ * disk …).
+ */
 async function failing(target, method, errorName, fn) {
   const own = Object.getOwnPropertyDescriptor(target, method);
   target[method] = () => Promise.reject(new DOMException('simulated by the test', errorName));
@@ -32,6 +35,50 @@ async function failing(target, method, errorName, fn) {
   } finally {
     if (own) Object.defineProperty(target, method, own);
     else delete target[method];
+  }
+}
+
+/**
+ * Two saves on their way at the same time: `slow` is held at the moment the browser would put its content in
+ * place, `quick` is started meanwhile, then `slow` is let go. Resolves to how both ended and to how many files had
+ * been opened for writing while `slow` was held. `patience` (ms) is how long `quick` gets to open its file before
+ * it is taken to be waiting for its turn.
+ */
+async function overlapping(slow, quick, patience = 150) {
+  const realClose = FileSystemWritableFileStream.prototype.close;
+  const realCreate = FileSystemFileHandle.prototype.createWritable;
+  let letGo = null;
+  let held = null;
+  const gate = new Promise((resolve) => { letGo = resolve; });
+  const holding = new Promise((resolve) => { held = resolve; });
+  let closes = 0;
+  let writers = 0;
+  FileSystemFileHandle.prototype.createWritable = function createWritable(...args) {
+    writers += 1;
+    return realCreate.apply(this, args);
+  };
+  FileSystemWritableFileStream.prototype.close = async function close() {
+    closes += 1;
+    if (closes === 1) {
+      held();
+      await gate;
+    }
+    return realClose.call(this);
+  };
+  try {
+    const first = caught(slow);
+    await Promise.race([holding, first]);
+    const second = caught(quick);
+    for (let waited = 0; waited < patience && writers < 2; waited += 10) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    const writersMeanwhile = writers;
+    letGo();
+    return { outcomes: [await first, await second], writersMeanwhile };
+  } finally {
+    letGo();
+    FileSystemWritableFileStream.prototype.close = realClose;
+    FileSystemFileHandle.prototype.createWritable = realCreate;
   }
 }
 
@@ -87,4 +134,4 @@ async function readText(parts) {
 }
 
 window.__store = { idb, folder, files, draft, seal, session };
-window.__t = { caught, failing, onClick, picture, pngInfo, pixel, readText };
+window.__t = { caught, failing, overlapping, onClick, picture, pngInfo, pixel, readText };
