@@ -131,7 +131,7 @@ const STAMP = /^(확인|사유 적고 통과) · (작성자|확정자) · \d{4}-
   t.equal('… but no 확정 button', await button(editorActions, '확정').count(), 0);
 
   await tab('점검').click();
-  t.check('the checks tab shows the counts', await textIs(counts(), '오류 1 · 경고 5 · 확인함 0 · 통과 5'));
+  t.check('the checks tab shows the counts', await textIs(counts(), '오류 1 · 경고 5 · 확인함 0 · 통과 8'));
   t.check('… and says that errors block finalizing', await textIs(note(), '오류가 남아 있으면 확정할 수 없습니다'));
   const error = line('errors', ERROR_TITLE);
   t.check('the 106 % row is an error', await seen(error));
@@ -158,7 +158,7 @@ const STAMP = /^(확인|사유 적고 통과) · (작성자|확정자) · \d{4}-
   t.check('확인 moves the warning to 확인함', await seen(missingAck));
   t.check('… with who and when', STAMP.test(await textOf(missingAck.locator('.chk-item__who'))) &&
     (await textOf(missingAck.locator('.chk-item__who'))).includes(WRITER));
-  t.check('… and the counts follow', await textIs(counts(), '오류 1 · 경고 4 · 확인함 1 · 통과 5'));
+  t.check('… and the counts follow', await textIs(counts(), '오류 1 · 경고 4 · 확인함 1 · 통과 8'));
 
   // the writer cannot finalize
   await clearToasts();
@@ -217,7 +217,7 @@ const STAMP = /^(확인|사유 적고 통과) · (작성자|확정자) · \d{4}-
     return q.manualChecks.drawingQty?.by === APPROVER && q.manualChecks.printCheck?.by === APPROVER;
   }));
   t.check('… with who and when beside them', await seen(page.locator('.chk-sec--manual .chk-item__who').filter({ hasText: APPROVER })));
-  t.check('nothing is left open', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 5'));
+  t.check('nothing is left open', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 8'));
   t.check('… and the tab says so', await textIs(note(), '남은 오류·경고가 없습니다. 확정할 수 있습니다.'));
 
   // an edit that changes the numbers of an acknowledged warning re-opens it
@@ -225,7 +225,7 @@ const STAMP = /^(확인|사유 적고 통과) · (작성자|확정자) · \d{4}-
   t.check('a price change re-opens the rounding warning (new figures, new key)',
     await seen(line('warns', '반올림으로 합계가 398,000원 올라갑니다')));
   await act('undo');
-  t.check('undo brings back its acknowledgement', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 5'));
+  t.check('undo brings back its acknowledgement', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 8'));
 
   // ---- 3. finalize: the save fails first ---------------------------------------------------------------------
   await clearToasts();
@@ -324,7 +324,7 @@ const STAMP = /^(확인|사유 적고 통과) · (작성자|확정자) · \d{4}-
   t.check('… acknowledged again', await ackAllWarnings());
   await manualBox(DRAWING).check();
   await manualBox(PRINT).check();
-  t.check('R1 has nothing open', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 5'));
+  t.check('R1 has nothing open', await textIs(counts(), '오류 0 · 경고 0 · 확인함 6 · 통과 8'));
 
   // finalize R1: a reason is required
   await clearToasts();

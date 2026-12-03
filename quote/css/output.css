@@ -1,1 +1,202 @@
-/* 견적 작성 — 미리보기·출력, 엑셀 가져오기 */
+/* 견적 작성 — 미리보기·출력 (classes "out-…"), 엑셀 가져오기 (classes "imp-…")
+ * Design tokens of app.css only; state classes are "is-…". The paper itself is drawn by paper.css.
+ */
+
+/* ===== output tab (out-) ===== */
+
+/* paper view | actions (260 px); the actions stay in sight while the pages scroll */
+.out-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.out-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.out-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.out-zoom {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.out-fail {
+  color: var(--danger);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* The pages are the document: nothing of the app's own text settings may reach them. */
+.out-paper {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  letter-spacing: normal;
+  line-height: normal;
+  text-align: left;
+  text-transform: none;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* 100 %: the pages keep their size and the view scrolls sideways when they are wider than it */
+.out-paper.is-actual .paper-root {
+  width: max-content;
+  min-width: 100%;
+}
+
+.out-wait {
+  padding: var(--sp-12) var(--sp-4);
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.out-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.out-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.out-sec + .out-sec {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.out-sec__title {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.out-acts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.out-acts > .ui-btn {
+  width: 100%;
+}
+
+.out-note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.out-note.is-warn {
+  color: var(--warn);
+}
+
+.out-seal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-top: var(--sp-1);
+}
+
+.out-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.out-line {
+  overflow-wrap: anywhere;
+}
+
+.out-line.is-draft {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.out-line.is-final {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.out-line.is-missing {
+  color: var(--ink-muted);
+}
+
+.out-line--file {
+  display: flex;
+  flex-direction: column;
+}
+
+.out-line__label {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.out-line__file {
+  word-break: break-all;
+}
+
+/* narrower windows: the actions above the pages */
+@media (max-width: 1100px) {
+  .out-tab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the sections side by side, so that the pages are not pushed far down */
+  .out-side {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    order: -1;
+  }
+
+  .out-side > .out-banner,
+  .out-side > .out-sec:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .out-sec + .out-sec {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .out-acts {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .out-acts > .ui-btn {
+    width: auto;
+  }
+}
+
+/* ===== import dialog (imp-) ===== */
