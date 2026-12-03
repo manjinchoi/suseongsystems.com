@@ -374,7 +374,10 @@ function sheetViewXml(view, isFirst) {
     + '<selection pane="bottomLeft"/></sheetView>';
 }
 
-/** One worksheet part. Every sheet is printed on A4 upright, scaled to the page count its spec asks for. */
+/**
+ * One worksheet part. Every sheet is printed on A4, upright unless its spec sets print.landscape = true, scaled to
+ * the page count its spec asks for.
+ */
 function sheetXml(sheet, index, book) {
   const box = { r1: Infinity, c1: Infinity, r2: -1, c2: -1 };
   const data = sheetDataXml(sheet, book, box);
@@ -398,7 +401,8 @@ function sheetXml(sheet, index, book) {
     + `${print.hCenter ? '<printOptions horizontalCentered="1"/>' : ''}`
     + `<pageMargins left="${margin('l')}" right="${margin('r')}" top="${margin('t')}" bottom="${margin('b')}"`
     + ` header="${HEADER_FOOTER_MARGIN}" footer="${HEADER_FOOTER_MARGIN}"/>`
-    + `<pageSetup paperSize="9" orientation="portrait" fitToWidth="${pages(print.fitWidth, 1)}"`
+    + `<pageSetup paperSize="9" orientation="${print.landscape === true ? 'landscape' : 'portrait'}"`
+    + ` fitToWidth="${pages(print.fitWidth, 1)}"`
     + ` fitToHeight="${pages(print.fitHeight, 0)}"/>`
     + `${hasPictures ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }

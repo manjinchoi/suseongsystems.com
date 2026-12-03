@@ -3,7 +3,7 @@
 // file. xlsx/catalog-io.js reads the same file back.
 //
 // The workbook holds values only: no formulas, and every text is written as text (a 품명 that starts with '=' stays
-// a text in Excel as well).
+// a text in Excel as well). The table prints on landscape pages, one page wide.
 import { newWorkbook, newSheet, setRow, put } from './spec.js';
 import { MAX_WON } from '../core/num.js';
 import { LABELS } from '../core/labels.js';
@@ -131,6 +131,7 @@ function tableSheet(rows, headers) {
   sheet.print.fitHeight = 0;
   sheet.print.margins = { l: MARGIN_IN, r: MARGIN_IN, t: MARGIN_IN, b: MARGIN_IN };
   sheet.print.hCenter = true;
+  sheet.print.landscape = true;
   sheet.view.gridLines = true;
   sheet.view.freezeRows = 1;
   return sheet;
@@ -153,7 +154,8 @@ function guideSheet() {
 /**
  * The workbook of the price list.
  * Sheet 품목단가표: the header row (CATALOG_HEADERS, then the extra headers of the file the rows were read from,
- * in their order; bold, filled, frozen and repeated on every printed page) and one line per row in the given order.
+ * in their order; bold, filled, frozen and repeated on every printed page) and one line per row in the given order;
+ * printed landscape, one page wide.
  * 단가/원가 are written in 천원 with as many decimals as the whole-won amount needs; an empty or unusable amount
  * leaves the cell empty. 근거 등급 shows 확인/추정/가정 (empty for none), 기준일 the stored text.
  * Sheet 안내: CATALOG_GUIDE, one line per row.

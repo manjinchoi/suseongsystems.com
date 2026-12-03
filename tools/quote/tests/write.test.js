@@ -779,6 +779,11 @@ test('print set-up: fit to page, A4 portrait, margins of the spec with header an
   const xml = unpack(writeXlsx(plain)).text('xl/worksheets/sheet1.xml');
   assert.doesNotMatch(xml, /printOptions/);
   assert.ok(xml.includes('<pageMargins left="0.25" right="0.7" top="0.75" bottom="0.3333" header="0.3" footer="0.3"/>'), xml);
+  // a wide table can ask for landscape; anything but true stays upright
+  const wide = unpack(writeXlsx(oneSheet((sheet) => { sheet.print.landscape = true; }))).text('xl/worksheets/sheet1.xml');
+  assert.ok(wide.includes('<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'), wide);
+  const odd = unpack(writeXlsx(oneSheet((sheet) => { sheet.print.landscape = 'yes'; }))).text('xl/worksheets/sheet1.xml');
+  assert.ok(odd.includes('orientation="portrait"'), odd);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

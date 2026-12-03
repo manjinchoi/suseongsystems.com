@@ -127,6 +127,8 @@ test('build: two sheets, the header row, column widths, frozen header, print set
   assert.equal(table.print.fitWidth, 1);
   assert.equal(table.print.fitHeight, 0);
   assert.deepEqual(table.print.margins, { l: 0.4, r: 0.4, t: 0.4, b: 0.4 });
+  assert.equal(table.print.landscape, true);
+  assert.notEqual(guide.print.landscape, true);
 
   assert.equal(CATALOG_GUIDE.length, 5);
   CATALOG_GUIDE.forEach((line, r) => assert.equal(getCell(guide, r, 0).v, line));
