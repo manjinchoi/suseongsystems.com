@@ -263,6 +263,15 @@ test('outputBaseName: 견적서_<거래처>_<공사명>_<YYMMDD>_R<rev>, with _�
   }
 });
 
+test('outputBaseName: draft decides the _초안 mark when it is given', () => {
+  // a final quote made on a PC that cannot make the official documents still carries the mark
+  assert.ok(outputBaseName(q1({ status: 'final' }), { draft: true }).endsWith('_R0_초안'));
+  assert.ok(outputBaseName(q1({ status: 'final' }), { draft: false }).endsWith('_R0'));
+  assert.ok(outputBaseName(q1({ status: 'draft' }), { draft: false }).endsWith('_R0'));
+  assert.equal(outputBaseName(q1({ status: 'final' }), { draft: undefined }), outputBaseName(q1({ status: 'final' })));
+  assert.equal(outputBaseName(q1(), { draft: null }), outputBaseName(q1()));
+});
+
 test('outputBaseName: the internal cost workbook', () => {
   assert.equal(
     outputBaseName(sampleQuote(), { internal: true }),

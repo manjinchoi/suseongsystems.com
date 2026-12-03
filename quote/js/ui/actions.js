@@ -16,6 +16,7 @@ import { getUserName, setUserName as keepUserName } from '../store/session.js';
 import { saveSeal, loadSeal, clearSeal } from '../store/seal.js';
 import { openFiles, saveBytes } from '../store/files.js';
 import { draftKey, saveDraft, loadDraft, clearDraft, listDrafts } from '../store/draft.js';
+import { isApprover } from './roles.js';
 import { readXlsx, XlsxError } from '../xlsx/read.js';
 import { applyEdit } from '../core/edit.js';
 import { computeTotals } from '../core/calc.js';
@@ -229,6 +230,7 @@ export function startNewSetup() {
 export function setUserName(name) {
   const kept = keepUserName(name);
   store.set({ userName: kept });
+  if (store.get().open) recheck(); // whether this PC makes the official documents depends on the name
   return kept;
 }
 
@@ -519,7 +521,7 @@ function checkContext(quote) {
     specMismatches: doc ? doc.specMismatches : null,
     coverScale: doc ? doc.coverScale : null,
     hasSeal: Boolean(s.seal),
-    includeSeal: s.includeSeal === true,
+    approverHere: s.mode === 'folder' && isApprover(s),
   };
 }
 

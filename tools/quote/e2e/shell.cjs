@@ -279,7 +279,14 @@ const T = 6000;
   t.equal('company fields are read-only for a non-approver', await dialog.getByLabel('회사 이름').isDisabled(), true);
   t.equal('the own name stays editable', await dialog.getByLabel('내 이름').isDisabled(), false);
   t.check('the top bar follows the new name', await seen(page.locator('.app-bar__user').filter({ hasText: OTHER })));
+  const sealNote = `직인은 확정자(${USER})가 작업 폴더를 연결한 PC에서 등록합니다. 이 PC에서 만든 견적서에는 직인이 들어가지 않고 '초안'으로 나갑니다.`;
+  t.check('a non-approver gets the note where the seal is registered', await seen(dialog.getByText(sealNote)));
+  t.equal('… and no seal buttons', await button(dialog, '그림 파일로 등록').count(), 0);
 
+  // the approver registers the seal of this computer
+  await dialog.getByLabel('내 이름').fill(USER);
+  await dialog.getByLabel('내 이름').press('Enter');
+  t.check('the approver gets the seal buttons', await seen(button(dialog, '그림 파일로 등록')));
   const sealFile = pngOf(60, 50, (x, y) => ((x + y) % 7 === 0 ? [180, 20, 20, 255] : [0, 0, 0, 0]));
   const [pictureChooser] = await Promise.all([page.waitForEvent('filechooser'), button(dialog, '그림 파일로 등록').click()]);
   await pictureChooser.setFiles({ name: '직인.png', mimeType: 'image/png', buffer: Buffer.from(sealFile) });
@@ -307,6 +314,10 @@ const T = 6000;
   }));
   t.equal('the shown seal is the new picture', shown.join('x'), '40x40');
 
+  // another user again: a seal kept here can still be seen and removed
+  await dialog.getByLabel('내 이름').fill(OTHER);
+  await dialog.getByLabel('내 이름').press('Enter');
+  t.check('a seal kept here stays visible to another user', await seen(dialog.getByText('직인이 이 PC에 등록되어 있습니다 (40×40 px).')));
   await closeBtn(dialog).click();
   t.check('a read-only dialog closes without asking', await gone(dialog));
   await page.reload();
@@ -315,7 +326,7 @@ const T = 6000;
   t.check('the other user still sees the settings read-only', await seen(dialog.getByText(`설정은 확정자(${USER})만 바꿀 수 있습니다.`)));
   t.check('the seal is still registered after a reload', await seen(dialog.getByText('직인이 이 PC에 등록되어 있습니다 (40×40 px).')));
   await button(dialog, '직인 지우기').click();
-  t.check('직인 지우기 removes the seal', await seen(dialog.getByText('이 PC에 등록된 직인이 없습니다.')));
+  t.check('직인 지우기 removes the seal (the other user then gets the note)', await seen(dialog.getByText(sealNote)));
   await closeBtn(dialog).click();
   await gone(dialog);
 
@@ -375,7 +386,9 @@ const T = 6000;
   t.check('files mode: the settings dialog explains why company settings are missing',
     await seen(filesDialog.getByText('파일로 열기 모드에서는 회사 설정을 바꿀 수 없습니다.', { exact: false })));
   t.equal('files mode: no 저장 in the settings dialog', await button(filesDialog, '저장').count(), 0);
-  t.check('files mode: the seal can still be registered on this PC', await seen(button(filesDialog, '그림 파일로 등록')));
+  t.check('files mode: no seal here, the note says where it is registered', await seen(filesDialog.getByText(
+    "직인은 확정자가 작업 폴더를 연결한 PC에서 등록합니다. 이 PC에서 만든 견적서에는 직인이 들어가지 않고 '초안'으로 나갑니다.")));
+  t.equal('files mode: … and no seal buttons', await button(filesDialog, '그림 파일로 등록').count(), 0);
   await closeBtn(filesDialog).click();
   await collectCsp(plain);
 

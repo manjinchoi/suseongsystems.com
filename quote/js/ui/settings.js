@@ -6,7 +6,7 @@ import { registerDialog, useStore } from './state.js';
 import { closeDialog, saveSettings, setUserName } from './actions.js';
 import { Banner, Button, Dialog, Field, TextInput } from './widgets.js';
 import {
-  ApproverField, CompanyFields, ListFields, MdRateFields, RateFields, SealSection, TextFields, ThresholdFields, UnitFields,
+  ApproverField, CompanyFields, ListFields, MdRateFields, RateFields, SealOrNote, TextFields, ThresholdFields, UnitFields,
   errorLabels, formErrors, formFromSettings, settingsFromForm,
 } from './setup.js';
 import { APP_VERSION } from '../config.js';
@@ -26,9 +26,10 @@ function Section({ id, title, note, children }) {
     </section>`;
 }
 
-/** 이 PC: the name of the user of this computer and the seal kept in this browser. */
+/** 이 PC: the name of the user of this computer and the seal kept in this browser (the approver's PC only). */
 function ThisComputer() {
   const userName = useStore((s) => s.userName);
+  const approver = useStore((s) => (typeof s.settings?.approver === 'string' ? s.settings.approver : ''));
   const [nameError, setNameError] = useState('');
   const commitName = (text) => {
     if (text.trim() === '') {
@@ -47,7 +48,7 @@ function ThisComputer() {
       </div>
       <div class="ui-stack ui-stack--sm">
         <h4 class="ui-label">직인</h4>
-        <${SealSection} />
+        <${SealOrNote} approver=${approver} />
       </div>
     <//>`;
 }

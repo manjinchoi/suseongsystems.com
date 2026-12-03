@@ -22,6 +22,7 @@ import { CostTab } from './cost-tab.js';
 import { ChecksTab } from './checks-tab.js';
 import { OutputTab } from './output-tab.js';
 import { startRevisionAction } from './actions-review.js';
+import { isApprover } from './roles.js';
 import './picker.js';
 import './import-dialog.js';
 
@@ -35,6 +36,9 @@ const ADJUST_UNITS = Object.freeze([1000, 10000, 100000, 1000000]);
 const SHOWN_CHECKS = 5;
 const FINAL_BANNER = '확정된 견적입니다. 고치려면 개정을 시작하세요.';
 const IMPORTED_BANNER = '가져온 견적입니다. 고치려면 복사해서 새 견적으로 만드세요.';
+// without the work folder there is no 개정 and no copy (files mode)
+const FINAL_BANNER_FILES = '확정된 견적입니다. 고치려면 작업 폴더를 연결한 PC에서 개정을 시작하세요.';
+const IMPORTED_BANNER_FILES = '가져온 견적입니다. 고치려면 작업 폴더를 연결한 PC에서 복사해 새 견적으로 만드세요.';
 const UNKNOWN_PERSON = '알 수 없는 사람';
 
 /** 'YYYY-MM-DD HH:MM' of an ISO time in local time ('' when there is none). */
@@ -332,10 +336,10 @@ function Actions({ open, mode, isApprover }) {
       </div>` : null;
   }
   if (status === 'imported') {
-    return html`
+    return folder ? html`
       <div class="ed-actions">
         <${Button} kind="primary" onClick=${() => copyQuote(open.fileName)}>복사해서 새 견적<//>
-      </div>`;
+      </div>` : null;
   }
   return null;
 }
@@ -416,7 +420,7 @@ export function Editor() {
 
   const { open } = v;
   const status = open.quote.meta.status;
-  const isApprover = Boolean(v.settings && v.settings.approver && v.userName === v.settings.approver);
+  const approverHere = isApprover(v);
   const counts = countsOf(open.checks);
   const tabs = TAB_IDS.map((id) => ({
     id,
@@ -433,10 +437,12 @@ export function Editor() {
       <section class="ed-main" aria-label="견적 편집">
         <header class="ed-head">
           <${TitleLine} open=${open} />
-          <${Actions} open=${open} mode=${v.mode} isApprover=${isApprover} />
+          <${Actions} open=${open} mode=${v.mode} isApprover=${approverHere} />
         </header>
-        ${status === 'final' && html`<${Banner} kind="warn" class="ed-banner">${FINAL_BANNER}<//>`}
-        ${status === 'imported' && html`<${Banner} kind="warn" class="ed-banner">${IMPORTED_BANNER}<//>`}
+        ${status === 'final' && html`
+          <${Banner} kind="warn" class="ed-banner">${v.mode === 'folder' ? FINAL_BANNER : FINAL_BANNER_FILES}<//>`}
+        ${status === 'imported' && html`
+          <${Banner} kind="warn" class="ed-banner">${v.mode === 'folder' ? IMPORTED_BANNER : IMPORTED_BANNER_FILES}<//>`}
         <${Tabs} class="ed-tabs" items=${tabs} value=${tab} onChange=${setTab} ariaLabel="견적 편집 탭" idBase="ed-tab" />
         <div class="ed-panel" role="tabpanel" id=${`ed-tab-${tab}-panel`} aria-labelledby=${`ed-tab-${tab}`}>
           <${Panel} />

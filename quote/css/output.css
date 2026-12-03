@@ -118,6 +118,14 @@
   color: var(--warn);
 }
 
+/* the documents made here are drafts (not the approver's PC, or no work folder) */
+.out-note--draft {
+  padding: var(--sp-2);
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--ink);
+}
+
 .out-seal {
   display: flex;
   flex-direction: column;
@@ -494,5 +502,22 @@
   .imp-unparsed__line {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-1);
+  }
+}
+
+/* ---- printing ---- */
+/* The tab prints the paper view in print mode (html.printing, paper.css). Any other print of the app page (Ctrl+P on
+   another screen) shows only the note where to print (quote/index.html), not the screen. */
+@media print {
+  html:not(.printing) body > :not(.app-print-note) {
+    display: none !important;
+  }
+
+  html:not(.printing) .app-print-note {
+    display: block;
+    margin: 20mm 0 0;
+    color: #000;
+    font-size: 14pt;
+    line-height: 1.6;
   }
 }

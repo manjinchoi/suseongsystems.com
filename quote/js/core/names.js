@@ -113,11 +113,13 @@ export function workFileName(quote) {
 /**
  * The file name, without extension, of a document made from the quote:
  * '견적서_<거래처>_<공사명>_<YYMMDD>_R<rev>', and '[내부] 원가계산서_...' for the internal cost workbook.
- * '_초안' is added unless the quote is final. Customer and project are cut as in workFileName; a missing or
- * invalid date is written as '000000', a missing revision as R0.
+ * '_초안' is added unless the quote is final, or as `draft` says when it is given (a final quote made on a PC that
+ * cannot make the official documents is still a draft). Customer and project are cut as in workFileName; a missing
+ * or invalid date is written as '000000', a missing revision as R0.
  * @param {object} quote
  * @param {object} [options]
  * @param {boolean} [options.internal]  true for the internal cost workbook
+ * @param {boolean} [options.draft]  with or without '_초안'; default: unless the quote is final
  * @returns {string}  e.g. '견적서_테스트산업(주)_조립라인 컨베이어 이설 공사_261203_R0_초안'
  */
 export function outputBaseName(quote, options) {
@@ -126,6 +128,7 @@ export function outputBaseName(quote, options) {
   const project = safeFilePart(quote?.header?.project, PROJECT_MAX_LEN);
   const date = isoToYymmdd(quote?.header?.date) || NO_DATE;
   const rev = Number.isSafeInteger(quote?.meta?.rev) && quote.meta.rev >= 0 ? quote.meta.rev : 0;
-  const draft = quote?.meta?.status === 'final' ? '' : DRAFT_SUFFIX;
+  const isDraft = typeof options?.draft === 'boolean' ? options.draft : quote?.meta?.status !== 'final';
+  const draft = isDraft ? DRAFT_SUFFIX : '';
   return `${prefix}_${customer}_${project}_${date}_R${rev}${draft}`;
 }

@@ -1132,6 +1132,12 @@ a {
 }
 
 /* ---- Print: messages on screen are not part of the paper ---- */
+/* Printed only when the browser prints a screen other than the paper view (Ctrl+P outside 미리보기·출력; the print
+   rules are in output.css, with the tab that prints). */
+.app-print-note {
+  display: none;
+}
+
 @media print {
   .ui-toasts {
     display: none;

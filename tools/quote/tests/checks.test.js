@@ -680,17 +680,26 @@ test('leak.noPartners: an empty partner list', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 // 출력, 직접 확인, 개정
 
-test('output.sealMissing / output.sealDraft', () => {
+test('output.sealMissing: a final quote on the approver\'s PC without a seal', () => {
   const final = finalize(sampleQuote(), null, { by: '확정자', at: AT });
-  const missing = one(run(final, sampleSettings(), { hasSeal: false }), 'output.sealMissing');
+  const missing = one(run(final, sampleSettings(), { hasSeal: false, approverHere: true }), 'output.sealMissing');
   assert.equal(missing.title, '확정본인데 이 PC에 직인이 없습니다');
+  assert.equal(missing.level, 'warn');
   assert.equal(missing.resolve, 'ack');
-  none(run(final, sampleSettings(), { hasSeal: true }), 'output.sealMissing');
-  none(run(sampleQuote(), sampleSettings(), { hasSeal: false }), 'output.sealMissing');
-  const draft = one(run(sampleQuote(), sampleSettings(), { includeSeal: true }), 'output.sealDraft');
-  assert.equal(draft.level, 'warn');
-  assert.deepEqual(draft.target, { tab: 'output' });
-  none(run(final, sampleSettings(), { includeSeal: true, hasSeal: true }), 'output.sealDraft');
+  assert.deepEqual(missing.target, { tab: 'output' });
+  none(run(final, sampleSettings(), { hasSeal: true, approverHere: true }), 'output.sealMissing');
+  none(run(sampleQuote(), sampleSettings(), { hasSeal: false, approverHere: true }), 'output.sealMissing');
+  // anywhere else the documents are drafts without a seal, whatever this PC keeps
+  none(run(final, sampleSettings(), { hasSeal: false, approverHere: false }), 'output.sealMissing');
+  none(run(final, sampleSettings(), { hasSeal: false }), 'output.sealMissing');
+});
+
+test('output.sealDraft is gone: a draft never takes the seal', () => {
+  const final = finalize(sampleQuote(), null, { by: '확정자', at: AT });
+  for (const ctx of [{ includeSeal: true }, { includeSeal: true, hasSeal: true, approverHere: true }]) {
+    none(run(sampleQuote(), sampleSettings(), ctx), 'output.sealDraft');
+    none(run(final, sampleSettings(), ctx), 'output.sealDraft');
+  }
 });
 
 test('output.coverScale: below 70 % warns, otherwise the pass line 갑지 1쪽', () => {

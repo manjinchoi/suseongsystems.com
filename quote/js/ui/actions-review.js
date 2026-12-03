@@ -24,16 +24,6 @@ const MSG = Object.freeze({
 });
 
 /**
- * Whether the user of this computer is the approver named in the settings (folder mode; files mode has no settings).
- * @param {{settings: object|null, userName: string}} state  the app state (or a part of it)
- * @returns {boolean}
- */
-export function isApprover(state) {
-  const approver = state?.settings?.approver;
-  return typeof approver === 'string' && approver !== '' && state.userName === approver;
-}
-
-/**
  * Why the open quote cannot be finalized by this user now, in Korean; null when it can be (the checks aside:
  * see canFinalize).
  * @param {{open: object|null, mode: string, dir?: object|null, settings: object|null, userName: string}} state

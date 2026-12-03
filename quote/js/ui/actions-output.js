@@ -3,9 +3,10 @@
 // WorkbookSpec (sheet/build-quote.js), and nothing is handed out before verifyWorkbook() has found every cached
 // amount equal to what its formula computes.
 //
-// The logo is the one the home page shows (same origin), fetched once. The seal is the picture kept in this browser
-// (store/seal.js) and goes into a document only while state.includeSeal is on: on by itself when a final quote is
-// opened on a PC that keeps a seal, off for everything else, and never in files mode.
+// The logo is the one the home page shows (same origin), fetched once. Only the official documents of a final quote,
+// made by the approver with the work folder connected (ui/roles.js isOfficialOutput), go out without the draft mark;
+// everything else is a draft. The seal is the picture kept in this browser (store/seal.js) and goes into an official
+// document only, while state.includeSeal is on: on by itself when such a quote is opened on a PC that keeps a seal.
 // Like the other actions, these catch their own failures and tell the user with a toast; none of them throws
 // (buildCustomerWorkbook excepted, see there).
 import { store, setDocChecker } from './state.js';
@@ -21,6 +22,7 @@ import { revisionLines } from '../core/revision.js';
 import { StoreError } from '../store/folder.js';
 import { saveBytes } from '../store/files.js';
 import { loadSeal } from '../store/seal.js';
+import { isOfficialOutput } from './roles.js';
 
 const MSG = Object.freeze({
   nothingOpen: '열려 있는 견적이 없습니다.',
@@ -98,13 +100,16 @@ function sealPicture() {
 // the customer workbook
 // ---------------------------------------------------------------------------------------------------------------
 
-/** What buildQuoteWorkbook needs besides the quote: company block, draft mark, revision lines, pictures. */
-function buildOptions(quote, settings, pictures = {}) {
+/**
+ * What buildQuoteWorkbook needs besides the quote: company block, draft mark (every document but an official one),
+ * revision lines, pictures.
+ */
+function buildOptions(quote, settings, official, pictures = {}) {
   return {
     company: settings?.company ?? COMPANY_PUBLIC,
     logo: pictures.logo ?? null,
     seal: pictures.seal ?? null,
-    draft: quote?.meta?.status !== 'final',
+    draft: official !== true,
     now: new Date().toISOString(),
     revisionLines: revisionLines(quote),
   };
@@ -115,22 +120,24 @@ function buildOptions(quote, settings, pictures = {}) {
  * awaited, so that name and content belong to the same version).
  */
 async function customerWorkbookOf({ includeSeal = false, withImages = true } = {}) {
-  const { open, settings, mode } = store.get();
+  const state = store.get();
+  const { open, settings } = state;
   if (!open) return null;
   const { quote, totals } = open;
-  const useSeal = includeSeal === true && mode !== 'files';
+  const official = isOfficialOutput(state, quote);
+  const useSeal = includeSeal === true && official;
   const logo = withImages ? await companyLogo() : null;
   const seal = withImages && useSeal ? await sealPicture() : null;
-  const workbook = buildQuoteWorkbook(quote, totals, buildOptions(quote, settings, { logo, seal }));
-  return { workbook, quote };
+  const workbook = buildQuoteWorkbook(quote, totals, buildOptions(quote, settings, official, { logo, seal }));
+  return { workbook, quote, official };
 }
 
 /**
  * The customer workbook (sheets 견적갑 and 내역서) of the open quote, as the paper view shows it and as the Excel
- * file and the print are made. Company facts come from the settings (the public ones in files mode), a quote that is
- * not final carries the draft mark, the cover lists the revisions of the quote.
- * @param {{includeSeal?: boolean, withImages?: boolean}} [options]  includeSeal: draw the seal of this PC (never in
- *   files mode, and only when this PC keeps one); withImages false: no logo and no seal (for measuring)
+ * file and the print are made. Company facts come from the settings (the public ones in files mode), every document
+ * but an official one carries the draft mark, the cover lists the revisions of the quote.
+ * @param {{includeSeal?: boolean, withImages?: boolean}} [options]  includeSeal: draw the seal of this PC (official
+ *   documents only, and only when this PC keeps one); withImages false: no logo and no seal (for measuring)
  * @returns {Promise<object|null>} WorkbookSpec; null when no quote is open.
  *   Rejects when the builder fails (the caller tells the user).
  */
@@ -175,7 +182,7 @@ async function verifiedCustomerWorkbook({ includeSeal }) {
     setTab('checks');
     return null;
   }
-  return { workbook: made.workbook, baseName: outputBaseName(made.quote) };
+  return { workbook: made.workbook, baseName: outputBaseName(made.quote, { draft: !made.official }) };
 }
 
 /** Writes a workbook and hands it to the user; true when it was saved or downloaded. */
@@ -311,24 +318,26 @@ export async function printQuote({ includeSeal = false, show } = {}) {
  */
 export function setIncludeSeal(on) {
   const s = store.get();
-  const next = on === true && Boolean(s.seal) && s.mode !== 'files';
+  const next = on === true && Boolean(s.seal) && isOfficialOutput(s, s.open?.quote ?? null);
   if (s.includeSeal !== next) store.set({ includeSeal: next });
   recheck();
 }
 
-let followed = { key: undefined, hasSeal: undefined, mode: undefined };
+let followed = { key: undefined, hasSeal: undefined, official: undefined };
 
 /**
- * Chooses the seal for every newly opened quote (and when it is finalized, revised, or the seal comes or goes): on
- * for a final quote on a PC that keeps a seal, off otherwise. In between the user decides with the check box.
+ * Chooses the seal for every newly opened quote (and when it is finalized, revised, the seal comes or goes, or the
+ * approver changes): on for an official document (ui/roles.js) on a PC that keeps a seal, off otherwise. In between
+ * the user decides with the check box.
  */
 function followOpenQuote(state) {
   const quote = state.open?.quote ?? null;
   const key = quote ? `${quote.id}\u0000${quote.meta?.status}\u0000${quote.meta?.rev}` : null;
   const hasSeal = Boolean(state.seal);
-  if (key === followed.key && hasSeal === followed.hasSeal && state.mode === followed.mode) return;
-  followed = { key, hasSeal, mode: state.mode };
-  const wanted = Boolean(quote) && quote.meta?.status === 'final' && hasSeal && state.mode !== 'files';
+  const official = isOfficialOutput(state, quote);
+  if (key === followed.key && hasSeal === followed.hasSeal && official === followed.official) return;
+  followed = { key, hasSeal, official };
+  const wanted = hasSeal && official;
   if (state.includeSeal === wanted) return;
   // after the current change has reached every subscriber
   queueMicrotask(() => {
@@ -352,7 +361,9 @@ function followOpenQuote(state) {
  */
 export function measureDocuments(quote, totals) {
   try {
-    const workbook = buildQuoteWorkbook(quote, totals, buildOptions(quote, store.get().settings));
+    const state = store.get();
+    const options = buildOptions(quote, state.settings, isOfficialOutput(state, quote));
+    const workbook = buildQuoteWorkbook(quote, totals, options);
     const specMismatches = verifyWorkbook(workbook).length;
     const [cover, detail] = workbook.sheets.map((sheet) => paginate(sheet));
     return { specMismatches, coverScale: cover.scale, pages: { cover: cover.pages.length, detail: detail.pages.length } };

@@ -18,6 +18,10 @@ const T = 6000;
 const DRAFT_NAME = '견적서_테스트산업(주)_조립라인 컨베이어 이설 공사_261203_R0_초안.xlsx';
 const FINAL_PROJECT = '포장라인 리프터 개조 공사';
 const FINAL_NAME = `견적서_테스트산업(주)_${FINAL_PROJECT}_261203_R1.xlsx`;
+const FINAL_DRAFT_NAME = `견적서_테스트산업(주)_${FINAL_PROJECT}_261203_R1_초안.xlsx`;
+const FINAL_HERE_LINE = '확정본 R1 · 이 PC에서는 초안으로 나갑니다';
+const WRITER_NOTE = "이 PC에서 만든 견적서는 '초안'으로 나갑니다(직인 없음). 정식 견적서는 확정자(확정자)가 작업 폴더를 연결한 PC에서 만듭니다.";
+const FILES_NOTE = "이 PC에서 만든 견적서는 '초안'으로 나갑니다(직인 없음). 정식 견적서는 확정자가 작업 폴더를 연결한 PC에서 만듭니다.";
 const DRAFT_LINE = '초안 — 파일 이름 끝에 _초안이 붙고 문서에 "초 안"이 찍힙니다';
 const MISMATCH = '엑셀 수식과 화면 금액이 달라 만들지 않았습니다';
 const TSV_HEAD = 'NO\t품명\t사양\t수량\t단위\t단가\t금액\t비고';
@@ -163,11 +167,11 @@ function textsOf(sheet) {
     return zoom > 0.3 && zoom < 1;
   }));
   t.equal('state: draft', await textOf(lines().nth(0)), DRAFT_LINE);
-  t.equal('state: no seal here', await textOf(lines().nth(1)), '직인: 이 PC에 없음');
-  t.equal('state: pages', await textOf(lines().nth(2)), '갑지 1쪽 · 내역서 1쪽');
+  t.equal('state: pages', await textOf(lines().nth(1)), '갑지 1쪽 · 내역서 1쪽');
+  t.equal('state: no seal line on a writer\'s PC', await page.locator('.out-line', { hasText: '직인' }).count(), 0);
   t.equal('state: the file name', await textOf(page.locator('.out-line__file')), DRAFT_NAME);
-  t.check('the seal box is there but off and disabled', await sealBox().isDisabled() && !(await sealBox().isChecked()));
-  t.check('… with the hint where to register one', await seen(page.getByText('직인이 이 PC에 없습니다. 설정에서 등록하세요.')));
+  t.equal('no seal box on a writer\'s PC', await sealBox().count(), 0);
+  t.check('… but the note that the documents made here are drafts', await seen(page.getByText(WRITER_NOTE)));
   const banner = page.locator('.out-banner');
   t.equal('the open error is named above the actions', await textOf(banner.locator('.ui-banner__text')),
     '오류 1건이 남아 있습니다. 점검 탭을 확인하세요.');
@@ -276,17 +280,32 @@ function textsOf(sheet) {
     await seal.saveSeal({ bytes, mime: 'image/png' });
     await window.__SS_QUOTE_TEST__.app.actions.refreshSeal();
   });
-  t.check('with a seal the box can be used', await until(async () => !(await sealBox().isDisabled())));
-  t.check('… but stays off for a draft', !(await sealBox().isChecked()));
-  t.check('… with the hint that seals are for final quotes', await seen(page.getByText('직인은 확정본에만 넣으세요.')));
-  t.equal('state: the seal is here', await textOf(lines().nth(1)), '직인: 이 PC에 등록됨');
+  t.check('a seal on a writer\'s PC changes nothing: still the note', await seen(page.getByText(WRITER_NOTE)));
+  t.equal('… and no seal box', await sealBox().count(), 0);
 
-  // ---- 8. a final quote: the seal goes in, the draft mark goes away ---------------------------------------------
+  // ---- 8. a final quote on a writer's PC is still made as a draft, without the seal ----------------------------
   await act('openQuote', FILE_F);
   t.check('the final quote opens', await seen(page.locator('.ed-title__name').filter({ hasText: FINAL_PROJECT })));
   await tab('미리보기').click();
-  t.check('직인 넣기 is on by itself', await until(() => sealBox().isChecked()));
+  t.equal('writer: final R1, made here as a draft', await textOf(lines().nth(0)), FINAL_HERE_LINE);
+  t.equal('writer: the file name keeps _초안', await textOf(page.locator('.out-line__file')), FINAL_DRAFT_NAME);
+  t.check('writer: the preview has the draft mark', await until(async () => (await pageTexts()).includes('초 안')));
+  t.equal('writer: … and the logo only', await paperImages().count(), 1);
+  const writerFinal = await download('엑셀 받기');
+  t.equal('writer: the file name', writerFinal.name, FINAL_DRAFT_NAME);
+  t.equal('writer: … only the logo in the file', writerFinal.book.images.length, 1);
+  t.check('writer: … and the draft mark on the cover', textsOf(sheet(writerFinal.book, '견적갑')).includes('초 안'));
+  t.equal('writer: the checks do not ask for a seal', await page.evaluate(() => window.__SS_QUOTE_TEST__.app.store.get()
+    .open.checks.some((c) => c.id === 'output.sealMissing')), false);
+  await clearToasts();
+
+  // ---- 8b. the approver on this PC: the seal goes in, the draft mark goes away -----------------------------------
+  await page.evaluate((name) => window.__SS_QUOTE_TEST__.app.actions.setUserName(name), APPROVER);
+  t.check('approver: 직인 넣기 is on by itself', await until(() => sealBox().isChecked()));
+  t.check('… and can be switched', !(await sealBox().isDisabled()));
+  t.equal('… the note is gone', await page.getByText(WRITER_NOTE).count(), 0);
   t.equal('state: final R1', await textOf(lines().nth(0)), '확정본 R1');
+  t.equal('state: the seal is here', await textOf(lines().nth(1)), '직인: 이 PC에 등록됨');
   t.equal('state: the file name has no _초안', await textOf(page.locator('.out-line__file')), FINAL_NAME);
   t.check('the preview shows logo and seal', await until(async () => (await paperImages().count()) === 2));
   t.check('… and no draft mark', await until(async () => !(await pageTexts()).includes('초 안')));
@@ -326,7 +345,20 @@ function textsOf(sheet) {
   t.check('Q1 again', await seen(page.locator('.ed-title__name').filter({ hasText: '조립라인 컨베이어 이설 공사' })));
   await tab('미리보기').click();
   t.check('… 직인 넣기 is off for the draft', await until(async () => !(await sealBox().isChecked())));
+  t.check('… and cannot be switched on', await sealBox().isDisabled());
+  t.check('… with the hint that seals are for final quotes', await seen(page.getByText('직인은 확정본에만 들어갑니다.')));
   t.check('… and the preview has the logo only', await until(async () => (await paperImages().count()) === 1));
+
+  // ---- 10b. Ctrl+P outside 미리보기·출력 prints a note, not the screen -------------------------------------------
+  await tab('기본정보').click();
+  await page.emulateMedia({ media: 'print' });
+  t.check('print elsewhere: the note is printed', await page.locator('.app-print-note').isVisible());
+  t.equal('… it says where to print', (await textOf(page.locator('.app-print-note'))).trim(),
+    "견적서 인쇄는 '미리보기·출력' 탭의 'PDF 저장(인쇄)' 단추로 하세요.");
+  t.check('… and nothing of the app', !(await page.locator('#app').isVisible()));
+  await page.emulateMedia({ media: 'screen' });
+  t.check('… on screen the note stays hidden', !(await page.locator('.app-print-note').isVisible()));
+  t.check('… and the app is back', await page.locator('#app').isVisible());
 
   // ---- 11. 150 rows: more detail pages, and a quick rebuild ---------------------------------------------------
   await act('openQuote', FILE_BIG);
@@ -428,10 +460,30 @@ function textsOf(sheet) {
   t.check('files mode: … with the public company facts', (await pageTexts(fp)).includes(COMPANY_PUBLIC.address));
   t.equal('files mode: no seal box', await sealBox(fp).count(), 0);
   t.equal('files mode: no seal line', await fp.locator('.out-line', { hasText: '직인' }).count(), 0);
+  t.check('files mode: the note that the documents made here are drafts', await seen(fp.getByText(FILES_NOTE)));
   const filesDraft = await t.download(() => button(fp, '엑셀 받기').click(), fp);
   t.equal('files mode: 엑셀 받기 works', filesDraft.name, DRAFT_NAME);
   const filesInternal = await t.download(() => button(fp, '내부용 원가계산서 받기').click(), fp);
   t.check('files mode: … and so does the internal workbook', filesInternal.name.startsWith('[내부] 원가계산서_'), filesInternal.name);
+  const [finalChooser] = await Promise.all([fp.waitForEvent('filechooser'), button(fp, '파일 열기').click()]);
+  await finalChooser.setFiles({ name: FILE_F, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(qf)) });
+  t.check('files mode: the final quote opens', await seen(fp.locator('.ed-title__name').filter({ hasText: FINAL_PROJECT })));
+  await tab('미리보기', fp).click();
+  t.equal('files mode: a final quote is made as a draft', await textOf(lines(fp).nth(0)), FINAL_HERE_LINE);
+  const filesFinal = await t.download(() => button(fp, '엑셀 받기').click(), fp);
+  t.equal('files mode: … its file name keeps _초안', filesFinal.name, FINAL_DRAFT_NAME);
+  t.check('files mode: the final banner points to a PC with the work folder',
+    await seen(fp.getByText('확정된 견적입니다. 고치려면 작업 폴더를 연결한 PC에서 개정을 시작하세요.')));
+  t.equal('files mode: … and offers no 개정 시작', await button(fp, '개정 시작').count(), 0);
+  const imported = sampleQuote();
+  imported.id = 'q-imported';
+  imported.meta.status = 'imported';
+  imported.importInfo = { sourceName: '견적서_테스트.xlsx', importedAt: '2026-12-03T03:00:00.000Z', comparisons: [] };
+  const [importedChooser] = await Promise.all([fp.waitForEvent('filechooser'), button(fp, '파일 열기').click()]);
+  await importedChooser.setFiles({ name: workFileName(imported), mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)) });
+  t.check('files mode: an imported quote opens with its banner',
+    await seen(fp.getByText('가져온 견적입니다. 고치려면 작업 폴더를 연결한 PC에서 복사해 새 견적으로 만드세요.')));
+  t.equal('files mode: … and without 복사해서 새 견적', await button(fp, '복사해서 새 견적').count(), 0);
   const fpCsp = await fp.evaluate(() => window.__SS_CSP__ || []).catch(() => []);
   for (const v of fpCsp) t.problems.push(`CSP violation (files mode): ${v}`);
   await filesContext.close();

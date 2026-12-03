@@ -463,13 +463,11 @@ function textChecks(quote, totals, settings, c) {
 function outputChecks(quote, ctx, c) {
   const status = quote?.meta?.status;
   const target = { tab: 'output' };
-  if (status === 'final' && !ctx.hasSeal) {
+  // Only the approver's PC makes the official documents of a final quote (ui/roles.js); anywhere else they are
+  // drafts without a seal, so a missing seal matters there alone. A draft never takes the seal.
+  if (status === 'final' && ctx.approverHere === true && !ctx.hasSeal) {
     c.add({ id: 'output.sealMissing', level: 'warn', group: '출력', resolve: 'ack', target,
       title: '확정본인데 이 PC에 직인이 없습니다', detail: '설정에서 직인을 등록하세요' });
-  }
-  if (ctx.includeSeal && status !== 'final') {
-    c.add({ id: 'output.sealDraft', level: 'warn', group: '출력', resolve: 'ack', target,
-      title: '확정 전 견적서에 직인을 넣도록 되어 있습니다', detail: '직인은 확정본에만 넣으세요' });
   }
   const scale = Number.isFinite(ctx.coverScale) ? ctx.coverScale : null;
   if (scale !== null && scale < COVER_SCALE_MIN) {
@@ -497,12 +495,14 @@ function manualChecks(c) {
  * @param {object|null} totals  computeTotals(quote) (computed here when it is missing or does not fit the quote)
  * @param {object|null} settings  normalised settings; null = opened without the work folder: the cost floor and
  *   the internal-term checks are skipped and one info line says so (cost.over still uses 100 %)
- * @param {{specMismatches?: number|null, coverScale?: number|null, hasSeal?: boolean, includeSeal?: boolean}} [ctx]
+ * @param {{specMismatches?: number|null, coverScale?: number|null, hasSeal?: boolean, approverHere?: boolean}} [ctx]
+ *   hasSeal: this PC keeps a seal; approverHere: this PC makes the official documents of a final quote (the approver,
+ *   with the work folder connected; ui/roles.js)
  * @returns {Check[]}  errors, then warnings, then info, then pass lines; each level in document order
  *   (header → groups and rows → totals → texts and notes → output → manual checks)
  */
 export function runChecks(quote, totals, settings, ctx) {
-  const context = { specMismatches: null, coverScale: null, hasSeal: false, includeSeal: false, ...(ctx ?? {}) };
+  const context = { specMismatches: null, coverScale: null, hasSeal: false, approverHere: false, ...(ctx ?? {}) };
   const fits = totals && Array.isArray(totals.groups) && totals.groups.length === listOf(quote?.groups).length
     && totals.groups.every((group, gi) => group.rows.length === listOf(quote.groups[gi]?.rows).length);
   const t = fits ? totals : computeTotals(quote);

@@ -5,7 +5,8 @@
 import { html, useEffect, useMemo, useState } from '../vendor/ui.js';
 import { registerDialog, useStore } from './state.js';
 import { closeDialog, edit, focusCell, recheck, setTab, toast } from './actions.js';
-import { finalizeQuote, finalizeRefusal, isApprover } from './actions-review.js';
+import { finalizeQuote, finalizeRefusal } from './actions-review.js';
+import { isApprover } from './roles.js';
 import { Button, Checkbox, Dialog, Field, Mark, Money, TextArea, isComposing } from './widgets.js';
 import { canEdit } from '../core/model.js';
 import { canFinalize } from '../core/checks.js';

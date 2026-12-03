@@ -3,6 +3,8 @@
 // browser's print of these pages), the in-house cost workbook, and the items table for pasting into Excel.
 // The pages are made again 200 ms after the quote, the settings or the seal choice changed; until then the old
 // pages stay. The paper view keeps its own typography: it is the document, not a part of the app.
+// Only the approver, with the work folder connected, makes the official documents of a final quote (ui/roles.js);
+// anywhere else the documents are drafts without a seal, and the tab says so.
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/ui.js';
 import { useStore } from './state.js';
 import { copyTable, setTab } from './actions.js';
@@ -10,6 +12,7 @@ import {
   buildCustomerWorkbook, enterPrintMode, exportInternalXlsx, exportQuoteXlsx, printQuote, setIncludeSeal,
 } from './actions-output.js';
 import { PaperSheets, paperPageCount } from './paper.js';
+import { isApprover, isOfficialOutput } from './roles.js';
 import { Banner, Button, Checkbox } from './widgets.js';
 import { outputBaseName } from '../core/names.js';
 
@@ -19,10 +22,13 @@ const ZOOMS = Object.freeze([{ id: 'fit', label: '폭 맞춤' }, { id: 'actual',
 
 const TEXT = Object.freeze({
   draft: '초안 — 파일 이름 끝에 _초안이 붙고 문서에 "초 안"이 찍힙니다',
+  finalHere: '이 PC에서는 초안으로 나갑니다',
   sealHere: '직인: 이 PC에 등록됨',
   sealMissing: '직인: 이 PC에 없음',
   noSealHint: '직인이 이 PC에 없습니다. 설정에서 등록하세요.',
-  draftSealHint: '직인은 확정본에만 넣으세요.',
+  draftSealHint: '직인은 확정본에만 들어갑니다.',
+  draftHere: (approver) => `이 PC에서 만든 견적서는 '초안'으로 나갑니다(직인 없음). 정식 견적서는 확정자${
+    approver ? `(${approver})` : ''}가 작업 폴더를 연결한 PC에서 만듭니다.`,
   pdfHint: '인쇄 창의 대상에서 "PDF로 저장"을 고르세요.',
   internalHint: '내부용 원가계산서는 고객에게 보내지 않습니다.',
   building: '미리보기를 만드는 중입니다…',
@@ -46,17 +52,20 @@ function pagesText(workbook) {
   return `갑지 ${cover ?? 0}쪽 · 내역서 ${detail ?? 0}쪽`;
 }
 
-function StateLines({ quote, mode, seal, workbook }) {
+function StateLines({ quote, official, approverHere, seal, workbook }) {
   const final = quote.meta?.status === 'final';
   const rev = Number.isSafeInteger(quote.meta?.rev) ? quote.meta.rev : 0;
+  let first = TEXT.draft;
+  if (official) first = `확정본 R${rev}`;
+  else if (final) first = `확정본 R${rev} · ${TEXT.finalHere}`;
   return html`
     <ul class="out-lines">
-      <li class=${cx('out-line', final ? 'is-final' : 'is-draft')}>${final ? `확정본 R${rev}` : TEXT.draft}</li>
-      ${mode !== 'files' && html`<li class=${cx('out-line', !seal && 'is-missing')}>${seal ? TEXT.sealHere : TEXT.sealMissing}</li>`}
+      <li class=${cx('out-line', official ? 'is-final' : 'is-draft')}>${first}</li>
+      ${approverHere && html`<li class=${cx('out-line', !seal && 'is-missing')}>${seal ? TEXT.sealHere : TEXT.sealMissing}</li>`}
       <li class="out-line">${pagesText(workbook)}</li>
       <li class="out-line out-line--file">
         <span class="out-line__label">파일 이름</span>
-        <span class="out-line__file">${outputBaseName(quote)}.xlsx</span>
+        <span class="out-line__file">${outputBaseName(quote, { draft: !official })}.xlsx</span>
       </li>
     </ul>`;
 }
@@ -67,7 +76,7 @@ function StateLines({ quote, mode, seal, workbook }) {
  */
 export function OutputTab() {
   const v = useStore((s) => ({
-    open: s.open, settings: s.settings, seal: s.seal, includeSeal: s.includeSeal, mode: s.mode,
+    open: s.open, settings: s.settings, seal: s.seal, includeSeal: s.includeSeal, mode: s.mode, userName: s.userName,
   }));
   const [workbook, setWorkbook] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -81,7 +90,9 @@ export function OutputTab() {
 
   const quote = v.open?.quote ?? null;
   const totals = v.open?.totals ?? null;
-  const includeSeal = v.includeSeal === true && Boolean(v.seal) && v.mode !== 'files';
+  const official = isOfficialOutput(v, quote);
+  const approverHere = v.mode === 'folder' && isApprover(v);
+  const includeSeal = v.includeSeal === true && Boolean(v.seal) && official;
 
   useEffect(() => {
     if (!quote) return undefined;
@@ -98,7 +109,7 @@ export function OutputTab() {
       }
     }, shownRef.current ? REBUILD_DELAY_MS : 0);
     return () => clearTimeout(timer);
-  }, [quote, totals, v.settings, v.seal, includeSeal, v.mode]);
+  }, [quote, totals, v.settings, v.seal, includeSeal, v.mode, official]);
 
   useLayoutEffect(() => {
     shownRef.current = workbook;
@@ -110,7 +121,7 @@ export function OutputTab() {
   }, [workbook]);
 
   // Ctrl+P on this tab prints the pages alone, like the button (without the verification of the button)
-  const baseName = quote ? outputBaseName(quote) : '';
+  const baseName = quote ? outputBaseName(quote, { draft: !official }) : '';
   useEffect(() => {
     const before = () => {
       if (paperRef.current && paperRef.current.querySelector('.paper-frame')) enterPrintMode(baseName);
@@ -145,6 +156,7 @@ export function OutputTab() {
   let sealHint = null;
   if (!v.seal) sealHint = TEXT.noSealHint;
   else if (!final) sealHint = TEXT.draftSealHint;
+  const approverName = typeof v.settings?.approver === 'string' ? v.settings.approver : '';
 
   return html`
     <div class="out-tab">
@@ -183,16 +195,17 @@ export function OutputTab() {
             <${Button} disabled=${busy} onClick=${run(() => printQuote({ includeSeal, show }))}>PDF 저장(인쇄)<//>
           </div>
           <p class="out-note">${TEXT.pdfHint}</p>
-          ${v.mode !== 'files' && html`
+          ${approverHere ? html`
             <div class="out-seal">
               <${Checkbox}
                 checked=${includeSeal}
-                disabled=${!v.seal}
+                disabled=${!v.seal || !final}
                 label="직인 넣기"
                 onChange=${(on) => setIncludeSeal(on)}
               />
               ${sealHint && html`<p class=${cx('out-note', !v.seal && 'is-warn')}>${sealHint}</p>`}
-            </div>`}
+            </div>` : html`
+            <p class="out-note out-note--draft">${TEXT.draftHere(approverName)}</p>`}
         </section>
 
         <section class="out-sec" aria-labelledby="out-more-title">
@@ -206,7 +219,13 @@ export function OutputTab() {
 
         <section class="out-sec" aria-labelledby="out-state-title">
           <h3 class="out-sec__title" id="out-state-title">문서 상태</h3>
-          <${StateLines} quote=${quote} mode=${v.mode} seal=${v.seal} workbook=${workbook} />
+          <${StateLines}
+            quote=${quote}
+            official=${official}
+            approverHere=${approverHere}
+            seal=${v.seal}
+            workbook=${workbook}
+          />
         </section>
       </aside>
     </div>`;

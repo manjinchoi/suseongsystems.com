@@ -566,6 +566,24 @@ export function ThresholdFields({ form, update, err, disabled = false }) {
 // seal of this computer
 
 /**
+ * The seal of this computer for the approver, who alone makes official documents (ui/roles.js); for anybody else a
+ * note where the seal is registered. A seal already kept here is shown all the same, so that it can be removed.
+ * @param {{approver: string}} props  the approver's name (as the form has it in the setup, as saved in the settings)
+ * @returns {any}
+ */
+export function SealOrNote({ approver }) {
+  const userName = useStore((s) => s.userName);
+  const seal = useStore((s) => s.seal);
+  const name = String(approver ?? '').trim();
+  if ((name !== '' && name === userName) || seal) return html`<${SealSection} />`;
+  return html`
+    <p class="ui-small ui-muted">
+      직인은 확정자${name === '' ? '' : `(${name})`}가 작업 폴더를 연결한 PC에서 등록합니다. 이 PC에서 만든 견적서에는 직인이
+      들어가지 않고 '초안'으로 나갑니다.
+    </p>`;
+}
+
+/**
  * 직인 등록 (this computer only): the registered seal, a picture file or a picture out of an old quotation
  * workbook, and removal.
  * @returns {any}
@@ -634,7 +652,7 @@ export function SealSection() {
       <div class="ui-stack ui-stack--sm">
         <p>${seal ? `직인이 이 PC에 등록되어 있습니다 (${seal.w}×${seal.h} px).` : '이 PC에 등록된 직인이 없습니다.'}</p>
         <p class="ui-small ui-muted">
-          직인은 이 PC의 브라우저에만 저장되고 작업 폴더에는 올라가지 않습니다. 확정한 견적을 이 PC에서 내보낼 때만 찍힙니다.
+          직인은 이 PC의 브라우저에만 저장되고 작업 폴더에는 올라가지 않습니다. 확정자가 이 PC에서 확정본을 내보낼 때만 찍힙니다.
         </p>
         <div class="ui-row">
           <${Button} size="sm" disabled=${busy} onClick=${fromFile}>그림 파일로 등록<//>
@@ -767,7 +785,7 @@ function Wizard({ base, userName }) {
         <${ApproverField} ...${parts} />
         <div class="ui-stack ui-stack--sm">
           <h3 class="ui-label">직인 (선택)</h3>
-          <${SealSection} />
+          <${SealOrNote} approver=${form.approver} />
         </div>
       </div>`,
   };
