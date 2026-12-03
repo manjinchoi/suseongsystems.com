@@ -13,9 +13,25 @@ export const LABELS = Object.freeze({
     customer: '수신', attention: '참고', project: '공사명', delivery: '납기', place: '인도장소',
     payment: '대금지불조건', validity: '유효기간', date: '견적일',
   }),
+  // Cost-ratio verdicts (core/calc.js: costVerdict).
+  verdict: Object.freeze({
+    none: '미입력', over: '원가 이하', tight: '여유 없음', ok: '적정', watch: '주의', unrated: '기준 없음',
+  }),
+  tab: Object.freeze({ header: '기본정보', items: '내역', cost: '원가·마진', checks: '점검', output: '미리보기·출력' }),
 });
 
 export const HEADER_FIELDS = Object.freeze([
   'customer', 'attention', 'project', 'delivery', 'place', 'payment', 'validity', 'date',
 ]);
 export const COST_PART_KEYS = Object.freeze(['material', 'machining', 'purchased', 'assembly', 'outsourced', 'expense']);
+
+// Units offered when the settings file lists none.
+export const UNIT_DEFAULTS = Object.freeze([
+  '식', 'SET', 'EA', 'M/D', '대', '개', '조', 'M', 'm²', 'kg', 'ton', 'Lot', '회', '면', '본', '매',
+]);
+
+/** The unit list to offer: the settings' own list, or the defaults when it is empty or there are no settings. */
+export function unitsOf(settings) {
+  const own = Array.isArray(settings?.units) ? settings.units.filter((u) => typeof u === 'string' && u.trim() !== '') : [];
+  return own.length > 0 ? own : [...UNIT_DEFAULTS];
+}
