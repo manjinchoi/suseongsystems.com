@@ -50,11 +50,15 @@ def soffice(profile: Path, args: list[str], timeout: int = 180) -> None:
 
 
 def same(a, b) -> bool:
-    """Cached and recalculated values agree: numbers to a millionth, everything else exactly."""
+    """Cached and recalculated values agree. Whole numbers (amounts in won, counts) must be equal: one won off in a
+    total of billions is a difference. Other numbers (quantities with decimals, ratios) may differ by float noise only.
+    Text and empty cells must be equal."""
     if isinstance(a, bool) or isinstance(b, bool):
         return a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return abs(a - b) <= 1e-6 * max(1.0, abs(a), abs(b))
+        if float(a).is_integer() and float(b).is_integer():
+            return a == b
+        return abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
     if a in (None, '') and b in (None, ''):
         return True
     return a == b
