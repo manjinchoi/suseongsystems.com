@@ -24,7 +24,9 @@ const OUT_DIR = path.join(ROOT, 'tools', 'quote', 'out');
 async function launch(opts = {}) {
   const { folderHook = true, device = null, viewport = { width: 1440, height: 900 } } = opts;
   const server = await start(0);
-  const browser = await chromium.launch();
+  // A UTF-8 locale for the browser process: without one (a bare container) Chromium names every download with a
+  // Korean file name "download", which no PC of the users does.
+  const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
   const context = await browser.newContext({
     acceptDownloads: true,
     locale: 'ko-KR',

@@ -193,8 +193,8 @@ const T = 6000;
 
   // ---- 3. the work frame --------------------------------------------------------------------------------
   t.check('완료 enters the work frame', await seen(page.locator('.app-main')));
-  t.check('the stub quote list is shown', await seen(page.getByText('견적 목록 (준비 중)')));
-  t.check('the stub editor is shown', await seen(page.getByText('견적 편집 (준비 중)')));
+  t.check('the empty quote list is shown', await seen(page.getByText('견적이 없습니다')));
+  t.check('the empty editor is shown', await seen(page.getByText('열린 견적이 없습니다')));
   t.check('saving the settings is confirmed', await seen(toast(page, '설정을 저장했습니다.')));
   t.check('the top bar shows the user', await seen(page.locator('.app-bar__user').filter({ hasText: USER })));
   const frame = await page.evaluate(() => {
