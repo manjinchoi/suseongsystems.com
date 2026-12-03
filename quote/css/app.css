@@ -1137,3 +1137,435 @@ a {
     display: none;
   }
 }
+
+/* ===== app frame ===== */
+/*
+ * The frame around the screens (js/ui/app.js, start.js, setup.js, settings.js) and the placeholders of the
+ * screens still to come. Tokens only; nothing below changes a kit rule above.
+ */
+
+/* ---- Frame ---- */
+.app-boot {
+  min-height: 100vh;
+}
+
+.app-root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* The work screens fill the window exactly and each pane scrolls inside itself; below 1080 px the page scrolls
+   sideways instead of squeezing the panes. */
+.app-root.is-main {
+  height: 100vh;
+  height: 100dvh;
+  min-width: 1080px;
+}
+
+.app-main {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.app-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.app-pane--list {
+  border-right: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+/* ---- Top bar: brand-deep; what is inside it is light, the focus ring too ---- */
+.app-bar {
+  --focus: var(--on-brand);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.app-bar__logo {
+  display: block;
+  flex: none;
+}
+
+.app-bar__title {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.app-bar__folder {
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  font-size: var(--fs-small);
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-bar__user {
+  flex: none;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.app-bar .ui-btn--ghost {
+  color: var(--on-brand);
+}
+
+.app-bar .ui-btn--ghost:hover:where(:not(:disabled)),
+.app-bar .ui-btn--ghost:active:where(:not(:disabled)) {
+  background: var(--brand);
+}
+
+/* ---- Start screen: one card in the middle of the window ---- */
+.app-start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--sp-6) var(--sp-4);
+}
+
+.app-start__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  width: 100%;
+  max-width: 440px;
+  padding: var(--sp-8) var(--sp-6);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--brand-deep);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.app-start__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.app-start__logo {
+  display: block;
+  flex: none;
+}
+
+.app-start__lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.app-start__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.app-start__note {
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* ---- First setup: the steps on top, the fields of one step, then back / next ---- */
+.app-setup {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: var(--sp-6) var(--sp-4);
+}
+
+.app-setup__card {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  width: 100%;
+  max-width: 760px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.app-setup__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-5) var(--sp-6) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.app-setup__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-6);
+}
+
+.app-setup__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.app-setup__title {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.app-setup__missing,
+.app-settings__missing {
+  color: var(--danger);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.app-setup__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-6);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.app-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  padding-top: var(--sp-2);
+}
+
+.app-steps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.app-steps__num {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-steps__item.is-done .app-steps__num {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.app-steps__item[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app-steps__item[aria-current="step"] .app-steps__num {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+/* ---- Form layout shared by the first setup and the settings dialog ---- */
+.app-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.app-form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.app-form-wide,
+.app-form-check {
+  grid-column: 1 / -1;
+}
+
+.app-notes,
+.app-notes__list,
+.app-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.app-notes__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.app-notes__row > .ui-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-md__head,
+.app-md__row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 72px;
+  align-items: start;
+  gap: var(--sp-2);
+}
+
+.app-md__cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+/* ---- Seal of this computer ---- */
+.app-seal {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+}
+
+.app-seal__box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.app-seal__img {
+  display: block;
+  max-width: 88px;
+  max-height: 88px;
+}
+
+.app-seal__pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.app-seal__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.app-seal__choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  padding: var(--sp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.app-seal__choice:hover:where(:not(:disabled)) {
+  border-color: var(--brand);
+}
+
+.app-seal__choice img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* ---- Settings dialog ---- */
+.app-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* In the footer bar the list of missing items takes the left, the buttons stay on the right. */
+.app-settings__missing {
+  flex: 1 1 auto;
+  align-self: center;
+}
+
+/* ---- Placeholders of the screens still to come ---- */
+.app-stub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: var(--sp-6);
+}
+
+.app-stub--phone {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ---- Narrow window (phone): one column, smaller gutters, only the current step is named ---- */
+@media (max-width: 720px) {
+  .app-start {
+    align-items: flex-start;
+    padding: var(--sp-4);
+  }
+
+  .app-start__card {
+    padding: var(--sp-6) var(--sp-4);
+  }
+
+  .app-setup {
+    padding: 0;
+  }
+
+  .app-setup__card {
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+
+  .app-setup__head,
+  .app-setup__body,
+  .app-setup__foot {
+    padding-inline: var(--sp-4);
+  }
+
+  .app-form-grid,
+  .app-form-grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-steps__item:not([aria-current="step"]) .app-steps__label {
+    display: none;
+  }
+}
