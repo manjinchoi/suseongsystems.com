@@ -9,7 +9,9 @@
 //   + - * / &, comparisons = <> < > <= >=, unary - and +, postfix %, parentheses
 //   cell references A1, $A$1, Sheet1!A1, '시트 이름'!A1 (two apostrophes stand for one)
 //   ranges A1:B3, as arguments of SUM only
-//   SUM, ROUND, ROUNDUP, ROUNDDOWN, TEXT(value, "#,##0" or "0"), IF(condition, then, else)
+//   SUM, ROUND, ROUNDUP, ROUNDDOWN, TRUNC, TEXT(value, "#,##0" or "0"), IF(condition, then, else),
+//   IFERROR(value, fallback) - the fallback stands in for an Excel error value only; a formula this evaluator
+//   cannot read or does not support stays an error, because Excel might show a value there
 //   Anything else (^, defined names, whole columns, other functions, array constants) is an error, never a guess.
 //
 // Values
@@ -492,14 +494,33 @@ function sum(args, host) {
   return clean(total);
 }
 
-function round(args, host, mode) {
-  if (args.length !== 2) return fail(REASON.args);
-  const x = numberOf(args[0], host);
+/** ROUND, ROUNDUP, ROUNDDOWN and TRUNC: the number of xNode to the digits of digitsNode (0 when it is null). */
+function roundBy(xNode, digitsNode, host, mode) {
+  const x = numberOf(xNode, host);
   if (isErr(x)) return x;
-  const digits = numberOf(args[1], host);
+  const digits = digitsNode === null ? 0 : numberOf(digitsNode, host);
   if (isErr(digits)) return digits;
   const places = Math.max(-MAX_PLACES, Math.min(MAX_PLACES, Math.trunc(digits)));
   return clean(roundDecimal(x, places, mode));
+}
+
+function round(args, host, mode) {
+  if (args.length !== 2) return fail(REASON.args);
+  return roundBy(args[0], args[1], host, mode);
+}
+
+/** TRUNC(number, [digits]): towards zero, as ROUNDDOWN does. */
+function truncate(args, host) {
+  if (args.length < 1 || args.length > 2) return fail(REASON.args);
+  return roundBy(args[0], args.length === 2 ? args[1] : null, host, 'down');
+}
+
+/** IFERROR(value, fallback): the fallback only for an Excel error value (#DIV/0!, #VALUE!, ...). */
+function ifError(args, host) {
+  if (args.length !== 2) return fail(REASON.args);
+  const value = evalNode(args[0], host);
+  const excelError = isErr(value) && typeof value.error === 'string' && value.error.startsWith('#');
+  return excelError ? evalNode(args[1], host) : value;
 }
 
 function formatText(args, host) {
@@ -533,8 +554,10 @@ const FUNCTIONS = new Map([
   ['ROUND', (args, host) => round(args, host, 'half')],
   ['ROUNDUP', (args, host) => round(args, host, 'up')],
   ['ROUNDDOWN', (args, host) => round(args, host, 'down')],
+  ['TRUNC', truncate],
   ['TEXT', formatText],
   ['IF', choose],
+  ['IFERROR', ifError],
 ]);
 
 /** Walks the left-deep chain of a binary node with a loop, so that 1+2+3+... of any length needs no deep recursion. */

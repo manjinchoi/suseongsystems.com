@@ -213,7 +213,8 @@ const T = 6000;
   if (first.ok) {
     const s = first.settings;
     t.equal('settings: company name', s.company.name, '주식회사 수성시스템스');
-    t.equal('settings: rates 3 and 7', JSON.stringify(s.rates), JSON.stringify({ mgmt: 3, profit: 7 }));
+    t.equal('settings: rates 3 and 7, no 안전관리비 default', JSON.stringify(s.rates),
+      JSON.stringify({ mgmt: 3, profit: 7, safety: null }));
     t.equal('settings: 백만원 반올림', JSON.stringify(s.adjust), JSON.stringify({ mode: 'round', unit: 1000000 }));
     t.equal('settings: one M/D price 기본 300,000', JSON.stringify(s.mdRates), JSON.stringify([{ name: '기본', price: 300000 }]));
     t.equal('settings: approver is the user', s.approver, USER);

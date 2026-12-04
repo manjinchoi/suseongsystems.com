@@ -146,6 +146,7 @@ test('legacy-normal: header, rates, rounding, notes and import facts', () => {
   assert.deepEqual(q.pricing, {
     mgmtRate: 3,
     profitRate: 7,
+    safetyRate: null,
     adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
     detailUnit: 1000,
     tailRows: false,
@@ -327,6 +328,13 @@ test('round trip: workbooks of this program come back as the same quote', () => 
   const decimal = sampleQuote();
   decimal.groups[0].rows[0] = newItemRow({ id: 'r1', name: '가상 부품 B', spec: 'SS400', qtyMilli: 2500, unit: 'SET', price: 400500 });
   decimal.groups[1].rows[1].qtyMilli = 1250;
+  const safety = sampleQuote();
+  safety.pricing.safetyRate = 2.5;
+  const safetyTail = structuredClone(safety);
+  safetyTail.pricing.tailRows = true;
+  safetyTail.pricing.adjust = { mode: 'manual', unit: 1000000, manualTotal: 19800000, label: '네고' };
+  const safetyMany = manyGroups(13);
+  safetyMany.pricing.safetyRate = 0;
   const variants = [
     ['Q1', sampleQuote()],
     ['13 groups', manyGroups(13)],
@@ -340,6 +348,9 @@ test('round trip: workbooks of this program come back as the same quote', () => 
     ['draft, no rounding', adjusted({ mode: 'none' }), { draft: true }],
     ['rounded down to 10,000', adjusted({ mode: 'floor', unit: 10000 })],
     ['rounded up to 1,000', adjusted({ mode: 'ceil', unit: 1000 })],
+    ['안전관리비 2.5%', safety],
+    ['안전관리비 with tail rows and a typed total', safetyTail],
+    ['안전관리비 0% and 13 groups', safetyMany],
   ];
   for (const [name, quote, opts] of variants) {
     const { result, totals } = roundTrip(quote, opts);
@@ -353,6 +364,38 @@ test('round trip: workbooks of this program come back as the same quote', () => 
     assert.equal(computeTotals(result.quote).totalWon, totals.totalWon, name);
     assert.deepEqual(normaliseQuote(result.quote).quote, result.quote, name);
   }
+});
+
+test('round trip: 안전관리비 is read from its own row, compared, and never taken for an item or an adjustment', () => {
+  const q = sampleQuote();
+  q.pricing.safetyRate = 3;
+  const { result } = roundTrip(q);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.comparisons.map((line) => line.label),
+    ['1. 소계', '2. 소계', '직접비', '안전관리비', '관리비', '기업이윤', '소계', '合計金額']);
+  assert.deepEqual(result.comparisons[3], { label: '안전관리비', fileWon: 533100, calcWon: 533100, equal: true });
+  assert.equal(result.quote.pricing.safetyRate, 3);
+  assert.equal(result.quote.groups.length, 2);
+
+  // a form that puts the row after 기업이윤: still 안전관리비, not a manual adjustment
+  const raw = readXlsx(writeXlsx(buildQuoteWorkbook(q, computeTotals(q), BUILD)));
+  const { cells } = sheetNamed(raw, '견적갑');
+  const rowCells = (r) => [...cells.entries()].filter(([key]) => Number(key.split(',')[0]) === r);
+  const [safety, mgmt, profit] = [26, 27, 28].map(rowCells);
+  for (const [key] of [...safety, ...mgmt, ...profit]) cells.delete(key);
+  const put = (entries, r) => entries.forEach(([key, cell]) => cells.set(`${r},${key.split(',')[1]}`, cell));
+  put(mgmt, 26);
+  put(profit, 27);
+  put(safety, 28);
+  const moved = run(raw);
+  assert.equal(moved.status, 'match');
+  assert.deepEqual([moved.quote.pricing.safetyRate, moved.quote.pricing.adjust.mode], [3, 'round']);
+  assert.equal(moved.quote.groups.length, 2);
+
+  // without the line: no comparison and no rate
+  const plain = roundTrip(sampleQuote()).result;
+  assert.equal(plain.comparisons.some((line) => line.label === '안전관리비'), false);
+  assert.equal(plain.quote.pricing.safetyRate, null);
 });
 
 test('round trip: draft rows without price or quantity stay rows', () => {
@@ -619,4 +662,248 @@ test('the program name the writer puts in its files is the one the importer look
   assert.equal(XLSX_APPLICATION, '수성시스템스 견적 프로그램');
   const source = readFileSync(new URL('../../../quote/js/xlsx/import-quote.js', import.meta.url), 'utf8');
   assert.match(source, /const OUR_APPLICATION = '수성시스템스 견적 프로그램';/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Quotations of the Cowork quotation skill (1SET blocks on the detail sheet)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A Cowork fixture read by the real reader: 'normal' as Excel saves it, 'nocache' as the skill writes it. */
+function cowork(name) {
+  const key = `cowork-${name}`;
+  if (!fixtureBytes.has(key)) fixtureBytes.set(key, readFileSync(new URL(`${key}.xlsx`, FIXTURES)));
+  return readXlsx(new Uint8Array(fixtureBytes.get(key)));
+}
+
+const COWORK_LABELS = ['1. 소계', '2. 소계', '3. 소계', '4. 소계', '직접비', '안전관리비', '관리비', '기업이윤', '소계', '合計金額'];
+const COWORK_FILE = [1176000, 600000, 170000, 1200000, 3146000, 94380, 94380, 220220, 3554980, 3550000];
+const setRows = (qtyMilli, rows) => rows.map(([name, spec, price, remark = '']) => ({
+  kind: 'item', name, spec, qtyMilli, unit: 'SET', price, remark,
+}));
+const COWORK_SHAPE = [
+  {
+    name: '장치 제작', spec: '', remark: '', lump: false, rows: [
+      { kind: 'note', text: '가이드 롤러 교체 / 롤러 φ60 — 3SET (1SET 300,000원)' },
+      ...setRows(3000, [
+        ['자재비', 'SS400, S45C', 90000],
+        ['레이져,절단', '', 40000],
+        ['구매품', '베어링 6204 (1SET당 4 × 6,500)', 26000],
+        ['가공비', '', 120000],
+        ['후처리비', '흑착색', 15000],
+        ['기타잡자재비', '볼트 외', 9000],
+      ]),
+      { kind: 'item', name: '체인 커버', spec: '', qtyMilli: 2000, unit: 'EA', price: 45000, remark: '' },
+      { kind: 'note', text: '시험 브래킷 추가 — 2SET (1SET 93,000원)' },
+      ...setRows(2000, [
+        ['자재비', 'SS400', 35000],
+        ['레이져,절단', '', 12000],
+        ['구매품', '우레탄 패드 (1SET당 2 × 4,000)', 8000],
+        ['가공비', '', 30000],
+        ['후처리비', '', 5000, '추정'],
+        ['기타잡자재비', '볼트 외', 3000],
+      ]),
+    ],
+  },
+  {
+    name: '설계', spec: '', remark: '', lump: false, rows: [
+      { kind: 'item', name: '설계', spec: '', qtyMilli: 2000, unit: 'M/D', price: 300000, remark: '' },
+    ],
+  },
+  {
+    name: '가상 부대비', spec: '시험용 지그 대여', remark: '가상 비고', lump: true, rows: [
+      { kind: 'item', name: '가상 부대비', spec: '', qtyMilli: 1000, unit: '식', price: 170000, remark: '' },
+    ],
+  },
+  {
+    name: '현장 설치·시운전', spec: '2인 2일', remark: '', lump: false, rows: [
+      { kind: 'md', name: '현장 설치·시운전', people: 2, daysMilli: 2000, price: 300000, mdRateName: '기본', remark: '' },
+    ],
+  },
+];
+
+test('cowork: the 1SET blocks become rows of their lines and every amount matches', () => {
+  for (const name of ['nocache', 'normal']) {
+    const result = run(cowork(name));
+    assert.equal(result.status, 'match', name);
+    assert.equal(result.form, 'cowork', name);
+    assert.deepEqual(result.issues, [], name);
+    assert.deepEqual(result.unparsed, [], name);
+    assert.deepEqual(shape(result.quote), COWORK_SHAPE, name);
+    assert.deepEqual(result.comparisons.map((line) => line.label), COWORK_LABELS, name);
+    assert.deepEqual(result.comparisons.map((line) => line.fileWon), COWORK_FILE, name);
+    assert.ok(result.comparisons.every((line) => line.equal && line.fileWon === line.calcWon), name);
+    const totals = computeTotals(result.quote);
+    assert.deepEqual([totals.directWon, totals.safetyWon, totals.mgmtWon, totals.profitWon, totals.sumWon, totals.totalWon],
+      [3146000, 94380, 94380, 220220, 3554980, 3550000], name);
+    assert.deepEqual(normaliseQuote(result.quote).quote, result.quote, name);
+  }
+});
+
+test('cowork: header, rates, the cut to 10,000 won, notes and the grounds of the rows', () => {
+  const { quote } = run(cowork('nocache'));
+  assert.deepEqual(quote.header, {
+    customer: '테스트산업(주)',
+    attention: '홍길동 책임 (생산기술팀)',
+    project: '조립라인 컨베이어 이설 공사',
+    delivery: '발주 후 8주',
+    place: '귀사 공장',
+    payment: '계약금 30%, 잔금 70%',
+    validity: '30일',
+    date: '2026-12-03',
+  });
+  assert.deepEqual(quote.pricing, {
+    mgmtRate: 3,
+    profitRate: 7,
+    safetyRate: 3,
+    adjust: { mode: 'floor', unit: 10000, manualTotal: null, label: '조정' },
+    detailUnit: 1,
+    tailRows: false,
+  });
+  assert.deepEqual(quote.notes, ['▷추가 사양 변경분은 별도 견적으로 진행함.', '▷부가가치세 별도']);
+  assert.equal(quote.meta.status, 'imported');
+  for (const row of quote.groups.flatMap((group) => group.rows).filter((row) => row.kind !== 'note')) {
+    assert.deepEqual([row.basis, row.recheck, row.cost, row.ref], ['estimated', true, null, null]);
+    assert.deepEqual(row.source, { type: 'import', label: '기존 견적서.xlsx', date: '2026-12-03' });
+  }
+  assert.equal(run(fixture('normal')).form, 'legacy');
+  assert.equal(roundTrip(sampleQuote()).result.form, 'ours');
+});
+
+test('cowork: written again by this program and read back, the same quote', () => {
+  const imported = run(cowork('nocache')).quote;
+  const { result, totals } = roundTrip(imported);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(shape(result.quote), COWORK_SHAPE);
+  assert.deepEqual(result.quote.pricing, imported.pricing);
+  assert.equal(totals.totalWon, 3550000);
+});
+
+test('cowork: a block row with a quantity but no price, a block no line uses and a schedule sheet are said', () => {
+  const raw = cowork('nocache');
+  const detail = sheetNamed(raw, '내역서');
+  setCell(detail, 'C9', { v: '현장 조정' });
+  setCell(detail, 'D9', { v: 1 });
+  setCell(detail, 'A23', { v: 3 });
+  setCell(detail, 'B23', { v: '제작비' });
+  setCell(detail, 'C23', { v: '예비 블록' });
+  setCell(detail, 'A24', { v: 1 });
+  setCell(detail, 'B24', { v: '자재비' });
+  setCell(detail, 'D24', { v: 1 });
+  setCell(detail, 'E24', { v: 10000 });
+  setCell(detail, 'F24', { v: null, f: 'IFERROR(E24*D24,0)' });
+  setCell(detail, 'B25', { v: 'SUB TOTAL' });
+  setCell(detail, 'D25', { v: '1SET' });
+  setCell(detail, 'F25', { v: null, f: 'SUM(F24:F24)' });
+  setCell(detail, 'B26', { v: 'TOTAL' });
+  setCell(detail, 'E26', { v: null, f: 'F25' });
+  raw.sheets.push({ name: '상세내역', hidden: false, cells: new Map(), merges: [], maxRow: 0, maxCol: 0 });
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, [
+    '내역서 9행은 금액이 없어 들여오지 않았습니다',
+    '내역서 3번 블록(예비 블록)을 쓰는 갑지 줄이 없어 들여오지 않았습니다',
+    '상세내역 시트(일정·인원)는 가져오지 않았습니다',
+  ]);
+  assert.deepEqual(shape(result.quote), COWORK_SHAPE);
+});
+
+test('cowork: a TOTAL typed over is a difference with its reason', () => {
+  const raw = cowork('nocache');
+  setCell(sheetNamed(raw, '내역서'), 'E22', { v: 95000 });
+  const result = run(raw);
+  assert.equal(result.status, 'diff');
+  assert.deepEqual(result.issues, ['내역서 2번 블록(시험 브래킷)의 항목 합계가 TOTAL과 다릅니다']);
+  assert.deepEqual(result.comparisons[0], { label: '1. 소계', fileWon: 1180000, calcWon: 1176000, equal: false });
+  assert.deepEqual(result.comparisons[4], { label: '직접비', fileWon: 3150000, calcWon: 3146000, equal: false });
+  assert.deepEqual(shape(result.quote), COWORK_SHAPE, 'the rows follow the block');
+});
+
+test('cowork: a price that is no block TOTAL, lines before any group and amounts below one won', () => {
+  const raw = cowork('nocache');
+  const cover = sheetNamed(raw, '견적갑');
+  setCell(cover, 'G17', { v: null, f: '내역서!F7' });
+  setCell(cover, 'B16', null);
+  setCell(cover, 'C16', null);
+  setCell(sheetNamed(raw, '내역서'), 'E16', { v: 4000.4 });
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, [
+    '갑지 17행이 그룹 머리글 없이 시작해 이름 없는 그룹으로 넣었습니다',
+    '갑지 17행 단가가 내역서 블록의 TOTAL을 가리키지 않아 한 줄로 들여왔습니다',
+    '내역서 16행 금액의 원 단위 아래를 반올림했습니다',
+    '내역서 1번 블록(가이드 롤러 및 축)을 쓰는 갑지 줄이 없어 들여오지 않았습니다',
+  ]);
+  const [first] = shape(result.quote);
+  assert.equal(first.name, '');
+  assert.deepEqual(first.rows[0],
+    { kind: 'item', name: '가이드 롤러 교체', spec: '롤러 φ60', qtyMilli: 3000, unit: 'SET', price: 120000, remark: '' });
+  assert.equal(first.rows[1].name, '체인 커버');
+  assert.deepEqual(first.rows[2], { kind: 'note', text: '시험 브래킷 추가 — 2SET (1SET 93,001원)' });
+  assert.equal(first.rows[5].price, 8001);
+  assert.deepEqual(result.comparisons.slice(0, 2).map((line) => line.fileWon), [636002, 600000]);
+});
+
+test('cowork: without the 안전관리비 row, and without the row of the direct cost', () => {
+  const raw = cowork('nocache');
+  const cover = sheetNamed(raw, '견적갑');
+  for (const a1 of ['B31', 'C31', 'E31', 'F31', 'H31']) setCell(cover, a1, null);
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.quote.pricing.safetyRate, null);
+  assert.equal(result.comparisons.some((line) => line.label === '안전관리비'), false);
+  assert.deepEqual(result.comparisons.slice(-2).map((line) => line.fileWon), [3460600, 3460000]);
+
+  // a workbook saved with values: the lines alone give the direct cost
+  const cached = cowork('normal');
+  setCell(sheetNamed(cached, '견적갑'), 'H30', null);
+  const noDirect = run(cached);
+  assert.equal(noDirect.status, 'match');
+  assert.deepEqual(noDirect.comparisons[4], { label: '직접비', fileWon: 3146000, calcWon: 3146000, equal: true });
+  assert.equal(noDirect.quote.groups.length, 4);
+});
+
+test('a 合計金額 cut with TRUNC is rounding down', () => {
+  const raw = fixture('normal');
+  setCell(sheetNamed(raw, '견적갑'), 'H32', { v: 21000000, f: 'TRUNC(SUM(H31),-6)' });
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.quote.pricing.adjust, { mode: 'floor', unit: 1000000, manualTotal: null, label: '조정' });
+});
+
+test('cowork: a quotation without any 1SET block is still read as one', () => {
+  const raw = cowork('nocache');
+  const detail = sheetNamed(raw, '내역서');
+  for (const key of [...detail.cells.keys()]) if (Number(key.split(',')[0]) >= 2) detail.cells.delete(key);
+  const cover = sheetNamed(raw, '견적갑');
+  setCell(cover, 'G17', { v: 300000 });
+  setCell(cover, 'G19', { v: 93000 });
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.equal(result.form, 'cowork');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(shape(result.quote)[0].rows, [
+    { kind: 'item', name: '가이드 롤러 교체', spec: '롤러 φ60', qtyMilli: 3000, unit: 'SET', price: 300000, remark: '' },
+    { kind: 'item', name: '체인 커버', spec: '', qtyMilli: 2000, unit: 'EA', price: 45000, remark: '' },
+    { kind: 'item', name: '시험 브래킷 추가', spec: '', qtyMilli: 2000, unit: 'SET', price: 93000, remark: '' },
+  ]);
+  assert.deepEqual(shape(result.quote).slice(1), COWORK_SHAPE.slice(1));
+  assert.deepEqual(result.comparisons.map((line) => line.fileWon), COWORK_FILE);
+});
+
+test('cowork: a numbered row that holds nothing, a link written with + and a line remark on its note', () => {
+  const raw = cowork('nocache');
+  const cover = sheetNamed(raw, '견적갑');
+  setCell(cover, 'B23', { v: 5 });
+  setCell(cover, 'H23', { v: null, f: 'G23*F23' });
+  setCell(cover, 'G17', { v: null, f: '+내역서!$E$12' });
+  setCell(cover, 'I19', { v: '납기 2주' });
+  const result = run(raw);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.quote.groups.length, 4);
+  const notes = result.quote.groups[0].rows.filter((row) => row.kind === 'note').map((row) => row.text);
+  assert.deepEqual(notes, ['가이드 롤러 교체 / 롤러 φ60 — 3SET (1SET 300,000원)', '시험 브래킷 추가 — 2SET (1SET 93,000원) · 납기 2주']);
 });

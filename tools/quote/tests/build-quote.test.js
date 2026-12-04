@@ -212,7 +212,13 @@ test('workbook properties', () => {
 
 test('layouts of the reference quote', () => {
   assert.deepEqual(coverLayout(2, [18, 18, 18, 18, 18], 0), {
-    first: 15, areaRows: 11, rM: 26, rP: 27, rAdj: 28, rS: 30, rT: 31, notes0: 32, noteRows: 5, rev0: null, last: 36,
+    first: 15, areaRows: 11, rSafety: null, rM: 26, rP: 27, rAdj: 28, rS: 30, rT: 31, notes0: 32, noteRows: 5,
+    rev0: null, last: 36,
+  });
+  // with 안전관리비 one row more, right after the item area
+  assert.deepEqual(coverLayout(2, [18, 18, 18, 18, 18], 0, true), {
+    first: 15, areaRows: 11, rSafety: 26, rM: 27, rP: 28, rAdj: 29, rS: 31, rT: 32, notes0: 33, noteRows: 5,
+    rev0: null, last: 37,
   });
   const shifted = coverLayout(13, [18, 18, 18, 18, 18], 0);
   for (const key of ['rM', 'rP', 'rAdj', 'rS', 'rT', 'notes0', 'last']) {
@@ -228,10 +234,13 @@ test('layouts of the reference quote', () => {
     groups: [{ header: 2, rows: [3, 4], subtotal: 5 }, { header: 6, rows: [7, 8, 9], subtotal: 10 }],
     total: 11, tail: null, grand: 12, last: 12,
   });
-  assert.deepEqual(detailLayout(q1.totals, true).tail, { mgmt: 12, profit: 13, adjust: 14, sum: 15 });
+  assert.deepEqual(detailLayout(q1.totals, true).tail, { safety: null, mgmt: 12, profit: 13, adjust: 14, sum: 15 });
   assert.equal(detailLayout(q1.totals, true).grand, 16);
   const even = computeTotals(adjusted({ mode: 'none' }));
-  assert.deepEqual(detailLayout(even, true).tail, { mgmt: 12, profit: 13, adjust: null, sum: 14 });
+  assert.deepEqual(detailLayout(even, true).tail, { safety: null, mgmt: 12, profit: 13, adjust: null, sum: 14 });
+  assert.deepEqual(detailLayout(q1.totals, true, true).tail, { safety: 12, mgmt: 13, profit: 14, adjust: 15, sum: 16 });
+  assert.equal(detailLayout(q1.totals, true, true).grand, 17);
+  assert.equal(detailLayout(q1.totals, false, true).tail, null);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -660,6 +669,64 @@ test('quantity sums only for one unit', () => {
   assert.deepEqual(verifyWorkbook(w), []);
 });
 
+test('안전관리비: a numbered cover row before 관리비, on the item area only, and a tail row; none when null', () => {
+  const q = sampleQuote();
+  q.pricing.safetyRate = 3;
+  q.pricing.tailRows = true;
+  const { wb: w, cover: c, detail: d, totals } = build(q);
+  assert.deepEqual([totals.safetyWon, totals.sumWon, totals.totalWon], [533100, 20080100, 20000000]);
+  assert.deepEqual(['B27', 'C27', 'E27', 'F27'].map((ref) => C(c, ref).v), [3, '안전관리비', '%', 3]);
+  assert.equal(C(c, 'H27').f, 'ROUND(ROUND(SUM(H16:H26)*F27/100,5),0)');
+  assert.equal(C(c, 'H27').v, 533100);
+  assert.deepEqual(['B28', 'C28', 'F28', 'H28'].map((ref) => C(c, ref).v), [4, '관리비', 3, 533100]);
+  assert.equal(C(c, 'H28').f, 'ROUND(ROUND(SUM(H16:H26)*F28/100,5),0)');
+  assert.deepEqual(['B29', 'C29', 'F29', 'H29'].map((ref) => C(c, ref).v), [5, '기업이윤', 7, 1243900]);
+  assert.equal(C(c, 'H29').f, 'ROUND(ROUND(SUM(H16:H26)*F29/100,5),0)');
+  assert.equal(C(c, 'H32').f, 'SUM(H16:H31)');
+  assert.equal(C(c, 'H32').v, 20080100);
+  assert.equal(C(c, 'H33').f, 'ROUND(H32,-6)');
+  assert.equal(C(c, 'H33').v, 20000000);
+  assert.equal(C(c, 'B12').f, '"合計金額 : "&TEXT(H33,"#,##0")&"원정(VAT별도)"');
+  assert.equal(C(c, 'B34').v, '特  記  事  項');
+  // detail: 안전관리비, 관리비, 기업이윤, 조정 and 합계 after 총 소계
+  assert.deepEqual(['B13', 'B14', 'B15', 'B16', 'B17', 'B18'].map((ref) => C(d, ref).v),
+    ['안전관리비 (3%)', '관리비 (3%)', '기업이윤 (7%)', '조정', '합계', 'GRAND TOTAL']);
+  assert.equal(C(d, 'F13').f, "'견적갑'!H27/1000");
+  assert.equal(C(d, 'F13').v, 533.1);
+  assert.equal(C(d, 'F14').f, "'견적갑'!H28/1000");
+  assert.equal(C(d, 'F15').f, "'견적갑'!H29/1000");
+  assert.equal(C(d, 'F16').f, 'F17-F12-F13-F14-F15');
+  assert.equal(C(d, 'F16').v, -80.1);
+  assert.equal(C(d, 'F17').f, "'견적갑'!H33/1000");
+  assert.equal(C(d, 'F18').f, "'견적갑'!H33");
+  assert.deepEqual(verifyWorkbook(w), []);
+
+  // a total set by hand goes into the first box row, which moved down one row
+  const manual = structuredClone(q);
+  manual.pricing.adjust = { mode: 'manual', unit: 1000000, manualTotal: 20000000, label: '조정' };
+  const m = build(manual);
+  assert.deepEqual([C(m.cover, 'C30').v, C(m.cover, 'H30').v, C(m.cover, 'H32').v], ['조정', -80100, 20000000]);
+  assert.deepEqual(verifyWorkbook(m.wb), []);
+
+  // 0 % is still a line; 13 groups shift it with the rest
+  const zero = structuredClone(q);
+  zero.pricing.safetyRate = 0;
+  const z = build(zero);
+  assert.deepEqual([C(z.cover, 'C27').v, C(z.cover, 'F27').v, C(z.cover, 'H27').v], ['안전관리비', 0, 0]);
+  const many = manyGroups(13);
+  many.pricing.safetyRate = 3;
+  const g = build(many);
+  assert.deepEqual([C(g.cover, 'B29').v, C(g.cover, 'C29').v], [14, '안전관리비']);
+  assert.equal(C(g.cover, 'H29').f, 'ROUND(ROUND(SUM(H16:H28)*F29/100,5),0)');
+  assert.equal(C(g.cover, 'H31').f, 'ROUND(ROUND(SUM(H16:H28)*F31/100,5),0)');
+  assert.deepEqual(verifyWorkbook(g.wb), []);
+
+  // null: the reference addresses, no 안전관리비 anywhere
+  const off = build(sampleQuote());
+  assert.equal(C(off.cover, 'C27').v, '관리비');
+  forEachCell(off.cover, (cell) => assert.notEqual(cell.v, '안전관리비'));
+});
+
 test('rates 2.5 and 0', () => {
   const q = sampleQuote();
   q.pricing.mgmtRate = 2.5;
@@ -785,6 +852,8 @@ test('labels of the form keep its spacing', () => {
   assert.equal(LABEL.detail.amountThousand, `금${sp(3)}액 (천${sp(2)}원)`);
   assert.equal(LABEL.detail.total, `총 소${sp(2)}계`);
   assert.equal(LABEL.detail.remark, `비${sp(2)}고`);
+  assert.equal(L.safety, '안전관리비');
+  assert.equal(LABEL.detail.safety, '안전관리비');
   assert.ok(Object.isFrozen(LABEL.cover) && Object.isFrozen(COVER.fit.note) && Object.isFrozen(DETAIL.cols));
   // one constant per label: no two keys of a sheet share a text, apart from the deliberate repeats
   const texts = Object.values(LABEL.detail);

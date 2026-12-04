@@ -16,8 +16,8 @@ const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 const NOTE_MD = '▷ 인건비는 M/D(투입 인원 × 작업 일수) 기준이며 단가는 {M/D단가}원/일입니다.';
 const PART_KEYS = ['material', 'machining', 'purchased', 'assembly', 'outsourced', 'expense'];
 const TOTALS_KEYS = [
-  'detailUnit', 'overflow', 'groups', 'directWon', 'mgmtWon', 'profitWon', 'sumWon', 'adjustWon', 'subtotalWon',
-  'totalWon', 'roundedUp', 'cost', 'basis', 'mdPrices',
+  'detailUnit', 'overflow', 'groups', 'directWon', 'safetyWon', 'mgmtWon', 'profitWon', 'sumWon', 'adjustWon',
+  'subtotalWon', 'totalWon', 'roundedUp', 'cost', 'basis', 'mdPrices',
 ];
 const GROUP_KEYS = [
   'id', 'no', 'name', 'subtotalUnits', 'subtotalWon', 'qtySumMilli', 'qtyUnit', 'costWon', 'costMissing', 'rows',
@@ -62,6 +62,7 @@ const emptyTotals = () => ({
   overflow: false,
   groups: [],
   directWon: 0,
+  safetyWon: 0,
   mgmtWon: 0,
   profitWon: 0,
   sumWon: 0,
@@ -149,9 +150,10 @@ function reference(quote) {
   }
   const direct = subtotals.reduce((a, b) => a + b, 0n);
   const thousandths = (rate) => BigInt(Math.round(rate * 1000));
+  const safety = pricing.safetyRate === null ? 0n : roundDiv(direct * thousandths(pricing.safetyRate), 100000n);
   const mgmt = roundDiv(direct * thousandths(pricing.mgmtRate), 100000n);
   const profit = roundDiv(direct * thousandths(pricing.profitRate), 100000n);
-  const sum = direct + mgmt + profit;
+  const sum = direct + safety + mgmt + profit;
   const step = BigInt(pricing.adjust.unit);
   const abs = sum < 0n ? -sum : sum;
   const sign = sum < 0n ? -1n : 1n;
@@ -164,7 +166,7 @@ function reference(quote) {
   }
   const entered = costs.reduce((a, b) => a + b, 0n);
   return {
-    subtotals, costs, direct, mgmt, profit, sum, total, adjust: total - sum, entered, margin: total - entered,
+    subtotals, costs, direct, safety, mgmt, profit, sum, total, adjust: total - sum, entered, margin: total - entered,
     confirmed: basis.confirmed, estimated: basis.estimated, assumed: basis.assumed,
     marginPct: pct(total - entered, total), costPct: pct(entered, total),
     softPct: pct(basis.estimated + basis.assumed, direct),
@@ -176,7 +178,8 @@ function figures(t) {
   return {
     subtotals: t.groups.map((group) => BigInt(group.subtotalWon)),
     costs: t.groups.map((group) => BigInt(group.costWon)),
-    direct: BigInt(t.directWon), mgmt: BigInt(t.mgmtWon), profit: BigInt(t.profitWon), sum: BigInt(t.sumWon),
+    direct: BigInt(t.directWon), safety: BigInt(t.safetyWon), mgmt: BigInt(t.mgmtWon), profit: BigInt(t.profitWon),
+    sum: BigInt(t.sumWon),
     total: BigInt(t.totalWon), adjust: BigInt(t.adjustWon), entered: BigInt(t.cost.enteredWon),
     margin: BigInt(t.cost.profitWon),
     confirmed: BigInt(t.basis.confirmedWon), estimated: BigInt(t.basis.estimatedWon),
@@ -201,9 +204,10 @@ const RATES = [0, 3, 7, 2.5, 0.125, 2.675, 12.345, -3];
 
 /**
  * A generated quote. `size(rand)` gives a non-negative whole number of the wanted magnitude; it is used for
- * prices, costs, quantities (milli-units) and the manual total.
+ * prices, costs, quantities (milli-units) and the manual total. The safety rate is drawn from a stream of its own,
+ * `extra`, so that the other draws of a seed stay the same.
  */
-function generatedQuote(rand, size) {
+function generatedQuote(rand, size, extra) {
   const pick = (list) => list[Math.floor(rand() * list.length)];
   const maybe = (value) => (rand() < 0.08 ? null : value);
   const signed = (value) => (rand() < 0.1 ? -value : value);
@@ -245,6 +249,7 @@ function generatedQuote(rand, size) {
   q.pricing = {
     mgmtRate: pick(RATES),
     profitRate: pick(RATES),
+    safetyRate: extra() < 0.5 ? null : RATES[Math.floor(extra() * RATES.length)],
     adjust: {
       mode: pick(['round', 'floor', 'ceil', 'none', 'manual']),
       unit: pick([1000, 10000, 100000, 1000000]),
@@ -474,6 +479,7 @@ test('Q1: the whole totals object, key by key', () => {
       },
     ],
     directWon: 17770000,
+    safetyWon: 0,
     mgmtWon: 533100,
     profitWon: 1243900,
     sumWon: 19547000,
@@ -691,6 +697,38 @@ test('mark-ups: direct x rate / 100, rounded to whole won, both on the same base
   assert.deepEqual(marks(-3, 7, 1000), [1000, -30, 70, 1040]);
   assert.deepEqual(marks(100, 250, 1234), [1234, 1234, 3085, 5553]);
   assert.deepEqual(marks(0.001, 0.001, 50000000), [50000000, 500, 500, 50001000]);
+});
+
+test('안전관리비: direct x rate / 100 in whole won, on the same base as the others; null means no such line', () => {
+  const marks = (safetyRate, price = 17770000) => {
+    const t = totalsOf([item({ price })], { safetyRate, mgmtRate: 3, profitRate: 7, detailUnit: 1 });
+    return [t.directWon, t.safetyWon, t.mgmtWon, t.profitWon, t.sumWon];
+  };
+  assert.deepEqual(marks(null), [17770000, 0, 533100, 1243900, 19547000]);
+  assert.deepEqual(marks(3), [17770000, 533100, 533100, 1243900, 20080100], 'no mark-up is taken on another one');
+  assert.deepEqual(marks(2.675), [17770000, 475348, 533100, 1243900, 20022348]);   // 475,347.5
+  assert.deepEqual(marks(0), [17770000, 0, 533100, 1243900, 19547000]);
+  assert.deepEqual(marks(2.5, 100), [100, 3, 3, 7, 113]);
+  assert.deepEqual(marks(2.5, -100), [-100, -3, -3, -7, -113], 'half away from zero below zero');
+  assert.deepEqual(marks(-2, 1000), [1000, -20, 30, 70, 1080]);
+
+  // the adjusted total starts from the sum with 안전관리비
+  const q = sampleQuote();
+  q.pricing.safetyRate = 3;
+  const t = computeTotals(q);
+  assert.deepEqual([t.safetyWon, t.sumWon, t.subtotalWon, t.totalWon, t.adjustWon, t.roundedUp],
+    [533100, 20080100, 20080100, 20000000, -80100, false]);
+  q.pricing.adjust = { mode: 'floor', unit: 10000, manualTotal: null, label: '조정' };
+  assert.deepEqual([computeTotals(q).totalWon, computeTotals(q).adjustWon], [20080000, -100]);
+
+  // an older file without the key, and a value that is no number, mean no 안전관리비
+  for (const bad of [undefined, NaN, Infinity, '3', {}, true]) {
+    const old = sampleQuote();
+    old.pricing.safetyRate = bad;
+    if (bad === undefined) delete old.pricing.safetyRate;
+    const figures = computeTotals(old);
+    assert.deepEqual([figures.safetyWon, figures.sumWon, figures.overflow], [0, 19547000, false], String(bad));
+  }
 });
 
 test('rate 0 for both mark-ups', () => {
@@ -982,6 +1020,7 @@ test('overflow: any amount beyond MAX_WON, any quantity beyond exact whole numbe
     ['the direct sum', two([{ price: H, basis: 'confirmed' }], [{ price: H }], { mgmtRate: -50 }), ['directWon']],
     ['관리비', two([{ price: H }], [], { mgmtRate: 200, profitRate: -150 }), ['mgmtWon']],
     ['기업이윤', two([{ price: H }], [], { mgmtRate: -150, profitRate: 200 }), ['profitWon']],
+    ['안전관리비', two([{ price: H }], [], { safetyRate: 200, mgmtRate: -150 }), ['safetyWon']],
     ['the sum', two([{ price: 500000000000000 }], [], {
       mgmtRate: 50, profitRate: 50, adjust: { mode: 'manual', manualTotal: MAX_WON },
     }), ['sumWon']],
@@ -1020,6 +1059,7 @@ test('overflow: any amount beyond MAX_WON, any quantity beyond exact whole numbe
       ['groups[0].qtySumMilli']],
     ['관리비 요율', quoteOf([], { mgmtRate: 1e300 }), []],
     ['기업이윤 요율', quoteOf([], { profitRate: -1e300 }), []],
+    ['안전관리비 요율', quoteOf([], { safetyRate: 1e300 }), []],
   ];
   for (const [what, quote, paths] of cases) {
     const t = computeTotals(normalised(quote));
@@ -1218,13 +1258,14 @@ test('minus zero in a file never reaches the totals', () => {
 
 test('generated quotes of ordinary size agree with a second calculation in BigInt', () => {
   const rand = seeded(20261203);
+  const extra = seeded(7);
   const sizes = [
     (r) => Math.floor(r() * 10000000),                      // up to 10 million won, quantities up to 10,000
     (r) => Math.floor(r() * 2000) * 500,                    // round figures
     (r) => Math.floor(10 ** (r() * 9.3)),                   // every magnitude up to about 2 thousand million
   ];
   for (let i = 0; i < 600; i += 1) {
-    const q = generatedQuote(rand, sizes[i % sizes.length]);
+    const q = generatedQuote(rand, sizes[i % sizes.length], extra);
     const t = computeTotals(q);
     assert.deepEqual(figures(t), reference(q), `generated quote ${i}`);
     assert.equal(t.overflow, false, `generated quote ${i}`);
@@ -1234,6 +1275,7 @@ test('generated quotes of ordinary size agree with a second calculation in BigIn
 
 test('generated quotes of any size: every figure is exact unless overflow is reported', () => {
   const rand = seeded(46359);
+  const extra = seeded(8);
   const sizes = [
     (r) => Math.floor(10 ** (r() * 12)),                    // up to a million million
     (r) => Math.floor(10 ** (r() * 15.95)),                 // any whole number a work file can hold
@@ -1241,7 +1283,7 @@ test('generated quotes of any size: every figure is exact unless overflow is rep
   let exact = 0;
   let flagged = 0;
   for (let i = 0; i < 600; i += 1) {
-    const q = generatedQuote(rand, sizes[i % sizes.length]);
+    const q = generatedQuote(rand, sizes[i % sizes.length], extra);
     const t = computeTotals(q);
     eachNumber(t, (n, path) => assert.ok(Number.isFinite(n), `generated quote ${i}: ${path} is ${n}`));
     assert.equal(t.overflow, outOfRange(t).length > 0 || unitCostsOutOfRange(q), `generated quote ${i}`);

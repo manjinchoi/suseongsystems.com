@@ -181,12 +181,21 @@ test('setPricing merges the patch, adjust one level deep, and checks every value
     { type: 'setPricing', patch: { adjust: { mode: 'manual', manualTotal: 19000000 } } },
     { type: 'setPricing', patch: { adjust: { label: '네고' } } });
   assert.deepEqual(r.pricing, {
-    mgmtRate: 2.5, profitRate: 0, detailUnit: 1, tailRows: true,
+    mgmtRate: 2.5, profitRate: 0, safetyRate: null, detailUnit: 1, tailRows: true,
     adjust: { mode: 'manual', unit: 1000000, manualTotal: 19000000, label: '네고' },
   });
+  // 안전관리비: a rate of 0 or more turns the line on (three decimals), null turns it off
+  const on = run(sampleQuote(), { type: 'setPricing', patch: { safetyRate: 2.0004 } });
+  assert.equal(on.pricing.safetyRate, 2);
+  assert.equal(run(sampleQuote(), { type: 'setPricing', patch: { safetyRate: 0 } }).pricing.safetyRate, 0);
+  const off = run(on, { type: 'setPricing', patch: { safetyRate: null } });
+  assert.deepEqual(off.pricing, sampleQuote().pricing);
+  const same = sampleQuote();
+  assert.equal(applyEdit(same, { type: 'setPricing', patch: { safetyRate: null } }), same, 'no change, same quote');
   assert.equal(run(sampleQuote(), { type: 'setPricing', patch: { mgmtRate: 3.0004 } }).pricing.mgmtRate, 3);
   assert.equal(run(sampleQuote(), { type: 'setPricing', patch: { profitRate: -0 } }).pricing.profitRate, 0);
   for (const patch of [{ mgmtRate: -1 }, { mgmtRate: '3' }, { mgmtRate: NaN }, { profitRate: Infinity }, { detailUnit: 10 },
+    { mgmtRate: null }, { safetyRate: -1 }, { safetyRate: '3' }, { safetyRate: NaN }, { safetyRate: undefined },
     { tailRows: 'yes' }, { adjust: { mode: 'up' } }, { adjust: { unit: 500 } }, { adjust: { manualTotal: 1.5 } },
     { adjust: { label: null } }, { adjust: null }, { adjust: { other: 1 } }, { other: 1 }, null, 'x']) {
     assert.throws(() => applyEdit(sampleQuote(), { type: 'setPricing', patch }), TypeError, JSON.stringify(patch));

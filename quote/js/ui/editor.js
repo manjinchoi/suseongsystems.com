@@ -229,6 +229,8 @@ function TotalsSection({ quote, totals, editable }) {
       <h3 class="ed-side__title" id="ed-sum-title">합계 (원)</h3>
       <dl class="ed-sum">
         <${SumLine} label="직접비 합계" won=${totals.directWon} />
+        ${typeof pricing.safetyRate === 'number' && html`
+          <${SumLine} label=${`안전관리비 ${rateText(pricing.safetyRate)}%`} won=${totals.safetyWon} />`}
         <${SumLine} label=${`관리비 ${rateText(pricing.mgmtRate)}%`} won=${totals.mgmtWon} />
         <${SumLine} label=${`기업이윤 ${rateText(pricing.profitRate)}%`} won=${totals.profitWon} />
         <${SumLine} label="소계" won=${totals.sumWon} strong />

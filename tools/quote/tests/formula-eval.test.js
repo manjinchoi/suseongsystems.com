@@ -536,6 +536,46 @@ test('IF with comparisons', () => {
   assert.equal(typeof calc('IF(1,2,3,4)').error, 'string');
 });
 
+test('IFERROR catches Excel error values only; what this evaluator cannot work out stays an error', () => {
+  assert.equal(calc('IFERROR(1/0,"없음")'), '없음');
+  assert.equal(calc('IFERROR(A1/B1,0)', { 'a!A1': 7 }), 0);
+  assert.equal(calc('IFERROR(E4*D4,0)', { 'a!E4': '300', 'a!D4': 10 }), 0);       // #VALUE! from a text
+  assert.equal(calc('IFERROR(E4*D4,0)', { 'a!E4': 300, 'a!D4': 10 }), 3000);
+  assert.equal(calc('IFERROR("x","y")'), 'x');
+  assert.equal(calc('IFERROR(A1,"y")'), 0);                                     // an empty cell is no error
+  assert.equal(calc('IFERROR(#REF!,1)'), 1);
+  assert.equal(calc('IFERROR(A1,2)', {}, 'a'), 0);
+  assert.equal(evalFormula('IFERROR(A1*2,-1)', { sheet: 'a', get: () => ({ error: '#N/A' }) }), -1);
+  assert.equal(calc('IFERROR(1,1/0)'), 1, 'the fallback is only worked out when it is needed');
+  assert.deepEqual(calc('IFERROR(1/0,1/0)'), { error: '#DIV/0!' });
+  assert.equal(calc('iferror(1/0,5)'), 5);
+  // A function or name this evaluator does not know: Excel may well show a value, so no fallback is guessed.
+  assert.deepEqual(calc('IFERROR(NUMBERSTRING(1500,1),"x")'), { error: `${NO_FUNCTION}: NUMBERSTRING` });
+  assert.deepEqual(calc('IFERROR(Rate*2,0)'), { error: `${NO_NAME}: Rate` });
+  assert.deepEqual(calc('"合計 : "&IFERROR(NUMBERSTRING(H1,1),TEXT(H1,"#,##0"))', { 'a!H1': 7100000 }),
+    { error: `${NO_FUNCTION}: NUMBERSTRING` });
+  assert.equal(typeof calc('IFERROR(1)').error, 'string');
+  assert.equal(typeof calc('IFERROR(1,2,3)').error, 'string');
+});
+
+test('TRUNC cuts towards zero, to whole numbers or to the given digits, like ROUNDDOWN', () => {
+  assert.equal(calc('TRUNC(7107700,-4)'), 7100000);
+  assert.equal(calc('TRUNC(-7107700,-4)'), -7100000);
+  assert.equal(calc('TRUNC(H1,-4)', { 'a!H1': 7109999.6 }), 7100000);
+  assert.equal(calc('TRUNC(2.789)'), 2);
+  assert.equal(calc('TRUNC(-2.789)'), -2);
+  assert.equal(calc('TRUNC(2.789,2)'), 2.78);
+  assert.equal(calc('TRUNC(A1)'), 0);
+  assert.equal(calc('trunc(19.99,0)'), 19);
+  assert.deepEqual(calc('TRUNC("x")'), { error: '#VALUE!' });
+  assert.deepEqual(calc('TRUNC(1/0,-4)'), { error: '#DIV/0!' });
+  assert.equal(typeof calc('TRUNC()').error, 'string');
+  assert.equal(typeof calc('TRUNC(1,2,3)').error, 'string');
+  for (const [x, digits] of [[188700.4, 0], [1234.5678, 2], [-1234.5678, 1], [99999, -4], [0.1 + 0.2, 1], [45 * 0.7, 0]]) {
+    assert.equal(calc(`TRUNC(${x},${digits})`), calc(`ROUNDDOWN(${x},${digits})`), `${x}, ${digits}`);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------------------------------------------

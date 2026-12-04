@@ -6,6 +6,11 @@
 //
 // The detail sheet gives the rows; the cover gives the group names, specs and remarks, the lines typed only on the
 // cover (each becomes a lump group), the rates, the adjustment of the total and the header texts.
+//
+// Quotations of the Cowork quotation skill have the same two sheets in another shape: groups and their lines on the
+// cover, 1SET blocks of cost elements on the detail sheet (rows SUB TOTAL and TOTAL). They are recognised by those
+// blocks (or, without any, by an empty detail table under the row of the direct cost the skill puts below its lines)
+// and turned into groups by import-cowork.js; header, rates, the adjustment and the comparisons are read as above.
 import { rawCell } from './read.js';
 import { cellRef } from '../sheet/spec.js';
 import { evalFormula } from '../sheet/formula-eval.js';
@@ -17,6 +22,7 @@ import {
 import { computeTotals } from '../core/calc.js';
 import { splitSpecUnit } from '../core/paste.js';
 import { LABELS, unitsOf } from '../core/labels.js';
+import { coworkBlocks, coworkGroups, isDirectLine } from './import-cowork.js';
 
 /** The program this program names in the workbooks it writes (XLSX_APPLICATION of write.js; a test keeps both equal). */
 const OUR_APPLICATION = '수성시스템스 견적 프로그램';
@@ -75,6 +81,8 @@ const SUBTOTAL_KEY = squash(C.subtotal);
 // '관리비', '일반관리비', '관리비 (3%)' - but not a longer word such as '관리비용'
 const MGMT_KEY = /^(일반)?관리비(?:[^가-힣].*)?$/s;
 const PROFIT_KEY = /^(기업)?이윤(?:[^가-힣].*)?$/s;
+// '안전관리비', '안전관리비 (3%)', '산업안전보건관리비'
+const SAFETY_KEY = /^(산업안전보건|안전)관리비(?:[^가-힣].*)?$/s;
 const NOTES_KEYS = Object.freeze([squash(C.notes), '특기사항']);
 const REVISION_KEYS = Object.freeze([squash(C.revisions), '개정이력']);
 
@@ -92,7 +100,7 @@ const GROUP_HEADER = /^(\d+)\.(?!\d)\s*(.*)$/s;
 const SUBTOTAL_ROW = /^(\d+)\.\s*소\s*계$/;
 const TOTAL_ROW_KEY = squash(D.total);
 const GRAND_KEY = squash(D.grand).toUpperCase();
-const TAIL_ROW = new RegExp(`^(${[D.mgmt, D.profit, D.adjust, D.sum].map(squash).join('|')})`);
+const TAIL_ROW = new RegExp(`^(${[D.safety, D.mgmt, D.profit, D.adjust, D.sum].map(squash).join('|')})`);
 
 const MSG = Object.freeze({
   formula: (where) => `수식을 계산하지 못했습니다 (${where})`,
@@ -650,6 +658,7 @@ function readCover(book, sheet, totalHit, issues) {
   const amountAt = (r) => (amountCol === undefined ? null : numberOf(book.value(sheet, r, amountCol)));
 
   const start = table ? table.last + 1 : totalHit.r;
+  const safety = findLabel(book, sheet, (key) => SAFETY_KEY.test(key), start, totalHit.r);
   const mgmt = findLabel(book, sheet, (key) => MGMT_KEY.test(key), start, totalHit.r);
   const profit = findLabel(book, sheet, (key) => PROFIT_KEY.test(key), mgmt ? mgmt.r + 1 : start, totalHit.r);
   let subtotal = null;
@@ -659,10 +668,10 @@ function readCover(book, sheet, totalHit, issues) {
   }
   if (!subtotal) issues.push(MSG.noSubtotal);
 
-  // item lines: between the table header and the first of 관리비 / 기업이윤 / 소계 / 合計金額
+  // item lines: between the table header and the first of 안전관리비 / 관리비 / 기업이윤 / 소계 / 合計金額
   const items = [];
   if (table) {
-    const end = Math.min(...[mgmt?.r, profit?.r, subtotal?.r, totalHit.r].filter(Number.isSafeInteger));
+    const end = Math.min(...[safety?.r, mgmt?.r, profit?.r, subtotal?.r, totalHit.r].filter(Number.isSafeInteger));
     const { cols } = table;
     const rowsWithCells = book.index(sheet).rowNumbers.filter((r) => r >= start && r < end);
     for (const r of rowsWithCells) {
@@ -679,6 +688,7 @@ function readCover(book, sheet, totalHit, issues) {
       // a line with neither name nor amount is kept only for its number (it may stand for an unnamed detail group)
       const blank = name === '' && (amount === null || amount === 0) && !failed;
       if (blank && no === null) continue;
+      const priceCell = book.cell(sheet, r, cols.price);
       items.push({
         row: r,
         no,
@@ -686,6 +696,10 @@ function readCover(book, sheet, totalHit, issues) {
         spec: book.text(sheet, r, cols.spec),
         remark: book.text(sheet, r, cols.remark),
         qty: qty ? qty.n : null,
+        unit: textIn(book, sheet, r, table.qtyFrom, table.qtyTo),
+        price: numberOf(book.value(sheet, r, cols.price)),
+        priceFormula: isRecord(priceCell) && typeof priceCell.f === 'string' && priceCell.f !== '' ? priceCell.f : null,
+        priceShared: isRecord(priceCell) && priceCell.sharedFormula === true,
         amount,
         failed,
         blank,
@@ -704,11 +718,11 @@ function readCover(book, sheet, totalHit, issues) {
     return percent ? found.n * 100 : found.n;
   };
 
-  // the manual adjustment: a number between 기업이윤 and 소계 (the box rows of the form)
+  // the manual adjustment: a number between the last mark-up row and 소계 (the box rows of the form)
   let box = null;
-  const after = profit ?? mgmt;
-  if (after && subtotal) {
-    for (let r = after.r + 1; r < subtotal.r && !box; r += 1) {
+  const marks = [safety, mgmt, profit].filter(Boolean).map((hit) => hit.r);
+  if (marks.length > 0 && subtotal) {
+    for (let r = Math.max(...marks) + 1; r < subtotal.r && !box; r += 1) {
       const amount = amountAt(r);
       if (amount !== null && amount !== 0) {
         box = { row: r, amount, label: table ? book.text(sheet, r, table.cols.name) : '' };
@@ -722,6 +736,7 @@ function readCover(book, sheet, totalHit, issues) {
     notes,
     items,
     tableFound: table !== null,
+    safety: { found: safety !== null, rate: rateOf(safety), amount: safety ? amountAt(safety.r) : null },
     mgmt: { found: mgmt !== null, rate: rateOf(mgmt), amount: mgmt ? amountAt(mgmt.r) : null },
     profit: { found: profit !== null, rate: rateOf(profit), amount: profit ? amountAt(profit.r) : null },
     box,
@@ -731,15 +746,18 @@ function readCover(book, sheet, totalHit, issues) {
   };
 }
 
-/** The adjustment rule a 合計金額 formula stands for: rounding, none (a plain reference) or null (anything else). */
+/**
+ * The adjustment rule a 合計金額 formula stands for: rounding (TRUNC cuts like ROUNDDOWN: the total is never
+ * negative), none (a plain reference) or null (anything else).
+ */
 function adjustOfFormula(formula) {
   if (typeof formula !== 'string') return null;
   const f = formula.replace(/\s+/g, '').replace(/^=/, '');
-  const fn = /^(ROUND|ROUNDDOWN|ROUNDUP)\((.+),(-?\d+)\)$/i.exec(f);
+  const fn = /^(ROUND|ROUNDDOWN|ROUNDUP|TRUNC)\((.+),(-?\d+)\)$/i.exec(f);
   if (fn) {
     const digits = -Number(fn[3]);
     if (!Number.isInteger(digits) || digits < 3 || digits > 6) return null;
-    const mode = { ROUND: 'round', ROUNDDOWN: 'floor', ROUNDUP: 'ceil' }[fn[1].toUpperCase()];
+    const mode = { ROUND: 'round', ROUNDDOWN: 'floor', ROUNDUP: 'ceil', TRUNC: 'floor' }[fn[1].toUpperCase()];
     return { mode, unit: 10 ** digits };
   }
   const ref = String.raw`(?:(?:'[^']+'|[^!'()]+)!)?\$?[A-Z]{1,3}\$?\d+`;
@@ -892,6 +910,50 @@ function readDetail(book, sheet, head, ctx) {
   return { groups, unparsed, tailRows };
 }
 
+/** The rows of the detail table below its header that are not empty, as plain values (for import-cowork.js). */
+function detailLines(book, sheet, head) {
+  const { cols } = head;
+  const lines = [];
+  for (const r of book.index(sheet).rowNumbers.filter((n) => n > head.row)) {
+    const line = {
+      row: r,
+      no: numberOf(book.value(sheet, r, cols.no)),
+      name: book.text(sheet, r, cols.name),
+      spec: book.text(sheet, r, cols.spec),
+      qty: numberOf(book.value(sheet, r, cols.qty)),
+      price: numberOf(book.value(sheet, r, cols.price)),
+      amount: numberOf(book.value(sheet, r, cols.amount)),
+      remark: book.text(sheet, r, cols.remark),
+    };
+    const empty = line.no === null && line.name === '' && line.spec === '' && line.remark === ''
+      && line.qty === null && line.price === null && line.amount === null;
+    if (!empty) lines.push(line);
+  }
+  return lines;
+}
+
+/** The 1SET blocks of a quotation of the Cowork skill (rows named SUB TOTAL and TOTAL), or null. */
+function findBlocks(book, sheet, head) {
+  const marked = findLabel(book, sheet, (key) => key.toUpperCase() === 'SUBTOTAL', head.row + 1);
+  return marked ? coworkBlocks(detailLines(book, sheet, head)) : null;
+}
+
+/** Whether the detail table holds nothing below its header (its cells as written, nothing worked out). */
+function detailIsEmpty(book, sheet, head) {
+  const tableCols = Object.values(head.cols);
+  const firstCol = Math.min(...tableCols);
+  const lastCol = Math.max(...tableCols);
+  const { rows, rowNumbers } = book.index(sheet);
+  return rowNumbers.filter((r) => r > head.row).every((r) => rows.get(r).every((c) => {
+    if (c < firstCol || c > lastCol) return true;
+    const cell = book.cell(sheet, r, c);
+    if (!isRecord(cell)) return true;
+    const written = (typeof cell.v === 'string' && cell.v.trim() !== '') || typeof cell.v === 'number'
+      || typeof cell.v === 'boolean' || (typeof cell.f === 'string' && cell.f !== '') || cell.sharedFormula === true;
+    return !written;
+  }));
+}
+
 /** A group's subtotal in won as this program works it out from the rows (for a group the file gives none of). */
 function computedWon(rows, unit) {
   let units = 0;
@@ -905,50 +967,15 @@ function computedWon(rows, unit) {
   return whole(units * unit);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Public
-// ---------------------------------------------------------------------------------------------------------------
-
-function unreadable(reason) {
-  return { status: 'unreadable', reason, quote: null, comparisons: [], unparsed: [], issues: [] };
-}
-
-function stampOf(now) {
-  if (typeof now === 'string' && now !== '') return now;
-  const date = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date();
-  return date.toISOString();
-}
-
-function importWorkbook(raw, options) {
-  const { fileName, settings, userName, now } = options;
-  const issues = [];
-  const sheets = sheetsOf(raw);
-  const book = openBook(sheets, issues);
-
-  const { cover, detail } = findSheets(book, sheets);
-  if (!cover) return unreadable(REASON.noCover);
-  if (!detail) return unreadable(REASON.noDetail);
-  const head = findDetailHeader(book, detail);
-  if (!head) return unreadable(REASON.noHeader);
-  const totalHit = findTotal(book, cover);
-  if (!totalHit) return unreadable(REASON.noTotal);
-
-  const at = stampOf(now);
-  const user = typeof userName === 'string' ? userName : '';
-  const sourceName = typeof fileName === 'string' ? fileName : '';
-  const ours = isRecord(raw) && raw.application === OUR_APPLICATION;
-  const { unit, known } = detailUnitOf(head.keys);
-  if (!known) issues.push(MSG.unit);
-
-  const coverInfo = readCover(book, cover, totalHit, issues);
-  const { header } = coverInfo;
-  const source = { type: 'import', label: sourceName, date: header.date };
-  const detailInfo = readDetail(book, detail, head, {
-    unit, ours, units: unitsOf(settings), settings, source, issues,
-  });
-
-  // groups: the cover's lines in their order (linked to the detail group of the same number, or as lump groups),
-  // then the detail groups no cover line names
+/**
+ * The groups of a workbook on the old standard form or of this program: the cover's lines in their order (linked to
+ * the detail group of the same number, or as lump groups), then the detail groups no cover line names.
+ * @returns {{groups: object[], fileWons: (number|null)[], unparsed: object[], fileDirect: number|null,
+ *   directRaw: number|null, tailRows: boolean}}
+ */
+function legacyGroups(book, detail, head, coverInfo, ctx) {
+  const { unit, source, issues } = ctx;
+  const detailInfo = readDetail(book, detail, head, ctx);
   const byNumber = new Map();
   for (const group of detailInfo.groups) {
     if (group.number !== null && !byNumber.has(group.number)) byNumber.set(group.number, group);
@@ -1032,6 +1059,87 @@ function importWorkbook(raw, options) {
   } else if (placed.length > 0 && placed.every((entry) => entry.fileWon !== null)) {
     fileDirect = whole(placed.reduce((sum, entry) => sum + entry.fileWon, 0));
   }
+  return {
+    groups,
+    fileWons: placed.map((entry) => entry.fileWon),
+    unparsed,
+    fileDirect,
+    directRaw: fileDirect,
+    tailRows: detailInfo.tailRows,
+  };
+}
+
+/**
+ * The 소계 of a Cowork cover as this program counts it. The skill sums its mark-ups unrounded and this program
+ * rounds each one to whole won first: when the file's 소계 is just the sum of its rows, it is set against the sum of
+ * those rows as they are shown (in whole won); otherwise it stays as it is.
+ */
+function coworkSubtotal(coverInfo, directRaw) {
+  const { subtotal } = coverInfo;
+  const marks = [coverInfo.safety, coverInfo.mgmt, coverInfo.profit].filter((part) => part.found);
+  if (subtotal === null || directRaw === null || marks.some((part) => part.amount === null)) return subtotal;
+  const sum = marks.reduce((total, part) => total + part.amount, directRaw);
+  if (Math.abs(subtotal - sum) >= 0.5) return subtotal;
+  return marks.reduce((total, part) => total + whole(part.amount), whole(directRaw));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Public
+// ---------------------------------------------------------------------------------------------------------------
+
+function unreadable(reason) {
+  return { status: 'unreadable', reason, quote: null, comparisons: [], unparsed: [], issues: [] };
+}
+
+function stampOf(now) {
+  if (typeof now === 'string' && now !== '') return now;
+  const date = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date();
+  return date.toISOString();
+}
+
+function importWorkbook(raw, options) {
+  const { fileName, settings, userName, now } = options;
+  const issues = [];
+  const sheets = sheetsOf(raw);
+  const book = openBook(sheets, issues);
+
+  const { cover, detail } = findSheets(book, sheets);
+  if (!cover) return unreadable(REASON.noCover);
+  if (!detail) return unreadable(REASON.noDetail);
+  const head = findDetailHeader(book, detail);
+  if (!head) return unreadable(REASON.noHeader);
+  const totalHit = findTotal(book, cover);
+  if (!totalHit) return unreadable(REASON.noTotal);
+
+  const at = stampOf(now);
+  const user = typeof userName === 'string' ? userName : '';
+  const sourceName = typeof fileName === 'string' ? fileName : '';
+  const ours = isRecord(raw) && raw.application === OUR_APPLICATION;
+  const found = ours ? null : findBlocks(book, detail, head);
+  const coverInfo = readCover(book, cover, totalHit, issues);
+  // a quotation of the Cowork skill: 1SET blocks on the detail sheet; without any, an empty detail table under a
+  // cover whose lines end with the row of the direct cost
+  const blocks = found ?? (!ours && isDirectLine(coverInfo.items[coverInfo.items.length - 1])
+    && detailIsEmpty(book, detail, head) ? { byRow: new Map(), list: [], outside: [] } : null);
+  let unit = 1;
+  if (!blocks) {
+    const read = detailUnitOf(head.keys);
+    unit = read.unit;
+    if (!read.known) issues.push(MSG.unit);
+  }
+  const { header } = coverInfo;
+  const source = { type: 'import', label: sourceName, date: header.date };
+  const units = unitsOf(settings);
+  const built = blocks
+    ? {
+      ...coworkGroups(coverInfo.items, blocks, {
+        detailSheet: detail.name, sheetNames: sheets.map((sheet) => sheet.name), units, settings, source, issues,
+      }),
+      unparsed: [],
+      tailRows: false,
+    }
+    : legacyGroups(book, detail, head, coverInfo, { unit, ours, units, settings, source, issues });
+  const { groups, fileWons, unparsed, fileDirect } = built;
 
   // rates: the cover's numbers; when one is missing, its amount over the direct cost
   const rateFor = (part, name) => {
@@ -1044,6 +1152,7 @@ function importWorkbook(raw, options) {
     issues.push(MSG.rateMissing(name));
     return 0;
   };
+  const safetyRate = coverInfo.safety.found ? rateFor(coverInfo.safety, C.safety) : null;
   const mgmtRate = rateFor(coverInfo.mgmt, C.mgmt);
   const profitRate = rateFor(coverInfo.profit, C.profit);
 
@@ -1077,7 +1186,7 @@ function importWorkbook(raw, options) {
     id: newId(),
     meta: { createdAt: at, createdBy: user, savedAt: at, savedBy: user, status: 'imported', rev: 0 },
     header,
-    pricing: { mgmtRate, profitRate, adjust, detailUnit: unit, tailRows: detailInfo.tailRows },
+    pricing: { mgmtRate, profitRate, safetyRate, adjust, detailUnit: unit, tailRows: built.tailRows },
     groups,
     notes: coverInfo.notes,
     risks: [],
@@ -1098,11 +1207,13 @@ function importWorkbook(raw, options) {
     return { label: text, fileWon: file, calcWon: calc, equal: file !== null && calc !== null && file === calc };
   };
   const comparisons = [
-    ...placed.map((entry, i) => line(`${i + 1}${D.subtotalTail}`, entry.fileWon, totals.groups[i]?.subtotalWon)),
+    ...fileWons.map((fileWon, i) => line(`${i + 1}${D.subtotalTail}`, fileWon, totals.groups[i]?.subtotalWon)),
     line('직접비', fileDirect, shown.directWon),
+    ...(safetyRate === null ? [] : [line(C.safety, coverInfo.safety.amount, shown.safetyWon)]),
     line(C.mgmt, coverInfo.mgmt.amount, shown.mgmtWon),
     line(C.profit, coverInfo.profit.amount, shown.profitWon),
-    line(squash(C.subtotal), coverInfo.subtotal, shown.subtotalWon),
+    line(squash(C.subtotal), blocks ? coworkSubtotal(coverInfo, built.directRaw) : coverInfo.subtotal,
+      shown.subtotalWon),
     line(squash(C.total), coverInfo.total, shown.totalWon),
   ];
   const uniqueIssues = [...new Set(issues)];
@@ -1113,6 +1224,7 @@ function importWorkbook(raw, options) {
   return {
     status: comparisons.every((entry) => entry.equal) ? 'match' : 'diff',
     reason: '',
+    form: blocks ? 'cowork' : ours ? 'ours' : 'legacy',
     quote,
     comparisons,
     unparsed,
@@ -1123,14 +1235,18 @@ function importWorkbook(raw, options) {
 /**
  * Turns a workbook read by readXlsx into an imported quote. Never throws.
  *
- * Result: { status, reason, quote, comparisons, unparsed, issues }
+ * Result: { status, reason, form, quote, comparisons, unparsed, issues }
  * - status 'match' (every amount of the file equals this program's), 'diff', or 'unreadable' (then `reason` is a
- *   Korean sentence, `quote` null and the lists empty).
+ *   Korean sentence, `quote` null, the lists empty and there is no `form`).
+ * - form: the kind of workbook read: 'ours' (written by this program), 'cowork' (made by the Cowork quotation skill;
+ *   a line priced from a 1SET block comes in as a note row and one row per cost element) or 'legacy' (the old form).
  * - quote: status 'imported', rows with basis 'estimated', source { type: 'import', label: fileName, date } and
  *   recheck true, no cost; importInfo holds the comparisons and issues. It passes normaliseQuote unchanged.
- * - comparisons: [{ label, fileWon, calcWon, equal }] in won: '<n>. 소계' per group, then 직접비, 관리비, 기업이윤,
- *   소계, 合計金額. A missing file value is null (and not equal). A total typed by hand (no formula) is set against
- *   the calculated sum, so that it shows as a difference although the quote keeps it as its manual total.
+ * - comparisons: [{ label, fileWon, calcWon, equal }] in won: '<n>. 소계' per group, then 직접비, 안전관리비 (only
+ *   when the file has that line), 관리비, 기업이윤, 소계, 合計金額. A missing file value is null (and not equal). A
+ *   total typed by hand (no formula) is set against the calculated sum, so that it shows as a difference although the
+ *   quote keeps it as its manual total. The 소계 of a Cowork file, whose mark-ups are not rounded, is set against the
+ *   sum of its rows in whole won when it is just that sum.
  * - unparsed: [{ sheet, row (1-based), text, suggested: 'note'|'discard', groupIndex (-1 before the first group),
  *   afterRows }] rows of the detail table that are neither group header, item, subtotal nor total.
  * - issues: Korean sentences about what was read with doubt (rounded values, a missing date, formulas that could
@@ -1139,7 +1255,7 @@ function importWorkbook(raw, options) {
  * @param {object} raw  RawWorkbook from readXlsx
  * @param {{fileName?: string, settings?: object|null, userName?: string, now?: Date|string}} [options]
  *   settings: for the unit list, the M/D rate names and the adjust unit of totals that are not rounded
- * @returns {{status: 'match'|'diff'|'unreadable', reason: string, quote: object|null,
+ * @returns {{status: 'match'|'diff'|'unreadable', reason: string, form?: 'ours'|'cowork'|'legacy', quote: object|null,
  *   comparisons: {label: string, fileWon: number|null, calcWon: number|null, equal: boolean}[],
  *   unparsed: {sheet: string, row: number, text: string, suggested: 'note'|'discard', groupIndex: number,
  *     afterRows: number}[], issues: string[]}}

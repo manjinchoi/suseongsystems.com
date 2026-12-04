@@ -49,9 +49,10 @@ const PRICE_CUTS = [1, 3, 5];
  *   (either sign), a quantity beyond the whole numbers a double holds, or a mark-up rate too large to apply
  * @property {TotalsGroup[]} groups
  * @property {number} directWon Sum of the group subtotals
+ * @property {number} safetyWon 안전관리비; 0 when the quote has no such line (safetyRate null)
  * @property {number} mgmtWon 일반관리비
  * @property {number} profitWon 기업이윤
- * @property {number} sumWon directWon + mgmtWon + profitWon
+ * @property {number} sumWon directWon + safetyWon + mgmtWon + profitWon
  * @property {number} adjustWon totalWon - sumWon
  * @property {number} subtotalWon The printed 소계: sumWon, or totalWon when the total is set by hand
  * @property {number} totalWon
@@ -229,8 +230,9 @@ export function computeTotals(quote) {
   });
   const directWon = watch.won(sumOf(groups.map((group) => group.subtotalWon)));
 
-  // A mark-up is direct x rate / 100 in whole won. A rate that is not a finite number counts as 0 (the checks
-  // report it); so does a rate too large to be applied exactly, which is also reported as overflow.
+  // A mark-up is direct x rate / 100 in whole won; no mark-up is taken on another one. A rate that is not a finite
+  // number counts as 0 (the checks report it, and a safety rate of null means the quote has no 안전관리비); so does
+  // a rate too large to be applied exactly, which is also reported as overflow.
   const markup = (rate) => {
     if (!Number.isFinite(rate)) return 0;
     const thousandths = pctToMilli(rate);
@@ -240,9 +242,10 @@ export function computeTotals(quote) {
     }
     return watch.won(mulDivRound(directWon, thousandths, 100000));
   };
+  const safetyWon = markup(pricing.safetyRate);
   const mgmtWon = markup(pricing.mgmtRate);
   const profitWon = markup(pricing.profitRate);
-  const sumWon = watch.won(sumOf([directWon, mgmtWon, profitWon]));
+  const sumWon = watch.won(sumOf([directWon, safetyWon, mgmtWon, profitWon]));
 
   const rounds = ROUNDING_MODES.includes(adjust.mode) && Number.isSafeInteger(adjust.unit) && adjust.unit > 0;
   let totalWon = sumWon;
@@ -262,6 +265,7 @@ export function computeTotals(quote) {
     overflow: watch.exceeded,
     groups,
     directWon,
+    safetyWon,
     mgmtWon,
     profitWon,
     sumWon,

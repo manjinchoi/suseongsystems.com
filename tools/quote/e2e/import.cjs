@@ -2,8 +2,9 @@
 // .xls name chosen at once; the result per file (그대로 일치 / 차이 있음 / 읽지 못함 with the reason), the comparison
 // of a file with typed-over totals, the lines that are not rows (kept as notes or dropped), the acknowledgement a
 // differing file needs before it can be ticked, choosing more files (the same name replaces the earlier entry, a
-// saved one stays), saving (one work file each, status 가져옴), the list, the read-only imported quote and the item
-// picker that finds an imported row. Every company, customer, name and price here is invented.
+// saved one stays), saving (one work file each, status 가져옴), a quotation of the Cowork skill (read as such, its
+// 1SET blocks as rows), the list, the read-only imported quote and the item picker that finds an imported row.
+// Every company, customer, name and price here is invented.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -29,6 +30,9 @@ const TYPED_TOTAL_ISSUE = '合計金額이 수식 없이 숫자로 적혀 있어
 const NOTE_KEPT = '※ 기존 컨베이어 철거·반출은 귀사 범위';
 const NOTE_DROPPED = '(모터는 기존품 재사용)';
 const IMPORTED_BANNER = '가져온 견적입니다. 고치려면 복사해서 새 견적으로 만드세요.';
+const COWORK = 'cowork-nocache.xlsx';
+const COWORK_FORM = '코워크 견적 (1SET 내역을 행으로 펼침)';
+const COWORK_NOTES = ['가이드 롤러 교체 / 롤러 φ60 — 3SET (1SET 300,000원)', '시험 브래킷 추가 — 2SET (1SET 93,000원)'];
 
 (async () => {
   const { sampleSettings } = await mod('tools/quote/tests/helpers.js');
@@ -248,6 +252,28 @@ const IMPORTED_BANNER = '가져온 견적입니다. 고치려면 복사해서 �
   t.check('… it stays saved', await seen(line('legacy-normal.xlsx').locator('.imp-file__saved')));
   t.equal('… nothing is chosen', await textOf(saveButton), '선택한 0건 저장');
   await clearToasts();
+
+  // ---- 7b. a quotation of the Cowork skill: its 1SET blocks become rows -------------------------------------------
+  await choose('파일 더 고르기', [fixture(COWORK)]);
+  t.check('a Cowork quotation: 그대로 일치', await until(async () => (await statusOf(COWORK)) === '그대로 일치'));
+  t.equal('… its total in won', await textOf(line(COWORK).locator('.imp-file__total')), '3,550,000');
+  await toggle(COWORK).click();
+  const coworkDetail = await detail(COWORK);
+  t.check('… its detail', await seen(coworkDetail));
+  const coworkFact = (label) => coworkDetail.locator('.imp-facts > div')
+    .filter({ has: page.locator('dt', { hasText: label }) }).locator('dd');
+  t.equal('… read as a Cowork quotation', await textOf(coworkFact('양식')), COWORK_FORM);
+  t.equal('… with its 안전관리비', await textOf(coworkFact('안전관리비')), '3%');
+  t.equal('… and its total cut to 10,000 won', await textOf(coworkFact('合計金額 조정')), '만원 절사');
+  t.equal('… a line priced from a block is a note above its cost elements',
+    (await textsOf(coworkDetail.locator('.imp-rows tr.is-note'))).join(' | '), COWORK_NOTES.join(' | '));
+  t.check('… and a cost element is a row', await seen(coworkDetail.locator('.imp-rows tr').filter({ hasText: '베어링 6204' })));
+  t.equal('… nothing read with doubt', await coworkDetail.locator('.imp-issues').count(), 0);
+  await coworkDetail.locator('.imp-facts').scrollIntoViewIfNeeded();
+  await snap('import-cowork');
+  await toggle(COWORK).click();
+  await tick(COWORK).uncheck();
+  t.equal('… and left out of saving here', await textOf(saveButton), '선택한 0건 저장');
 
   // ---- 8. the list, an imported quote, the item picker ------------------------------------------------------------
   await footer.getByRole('button', { name: '닫기', exact: true }).click();

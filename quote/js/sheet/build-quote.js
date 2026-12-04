@@ -45,6 +45,7 @@ const ROUNDING = Object.freeze({ round: 'ROUND', floor: 'ROUNDDOWN', ceil: 'ROUN
  * @typedef {object} CoverLayout  0-based rows of the cover sheet
  * @property {number} first  first item row (15 = row 16)
  * @property {number} areaRows  item rows: one per group, at least 11
+ * @property {number|null} rSafety  안전관리비, right after the item area; null when the quote has none
  * @property {number} rM  관리비
  * @property {number} rP  기업이윤
  * @property {number} rAdj  first of the two box rows (the manual adjustment goes here)
@@ -60,8 +61,9 @@ const ROUNDING = Object.freeze({ round: 'ROUND', floor: 'ROUNDDOWN', ceil: 'ROUN
  * @typedef {object} DetailLayout  0-based rows of the detail sheet
  * @property {{header: number, rows: number[], subtotal: number}[]} groups  one per group of the totals
  * @property {number} total  총 소계
- * @property {{mgmt: number, profit: number, adjust: number|null, sum: number}|null} tail  the rows after 총 소계
- *   when the quote asks for them; adjust only when the total differs from the calculated sum
+ * @property {{safety: number|null, mgmt: number, profit: number, adjust: number|null, sum: number}|null} tail  the
+ *   rows after 총 소계 when the quote asks for them; safety only when the quote has 안전관리비, adjust only when the
+ *   total differs from the calculated sum
  * @property {number} grand  GRAND TOTAL
  * @property {number} last  last row (end of the print area)
  */
@@ -186,16 +188,19 @@ function groupQuantity(group) {
 
 /**
  * Rows of the cover sheet. With up to 11 groups, up to 5 notes and no revision lines the addresses are those of
- * the reference form (items H16:H26, 관리비 H27, 기업이윤 H28, 소계 H31, 合計金額 H32, notes from D33).
+ * the reference form (items H16:H26, 관리비 H27, 기업이윤 H28, 소계 H31, 合計金額 H32, notes from D33). 안전관리비
+ * takes the row after the item area and moves every later row down by one.
  * @param {number} nGroups
  * @param {number[]} noteHeights  row height of every note (one row per note)
  * @param {number} [nRevLines=0]
+ * @param {boolean} [safety=false]  whether the quote has a 안전관리비 line
  * @returns {CoverLayout}
  */
-export function coverLayout(nGroups, noteHeights, nRevLines = 0) {
+export function coverLayout(nGroups, noteHeights, nRevLines = 0, safety = false) {
   const first = COVER.first;
   const areaRows = Math.max(Math.trunc(nGroups) || 0, COVER.minAreaRows);
-  const rM = first + areaRows;
+  const rSafety = safety ? first + areaRows : null;
+  const rM = first + areaRows + (safety ? 1 : 0);
   const rP = rM + 1;
   const rAdj = rP + 1;
   const rS = rP + 3;
@@ -205,17 +210,18 @@ export function coverLayout(nGroups, noteHeights, nRevLines = 0) {
   const revRows = Math.max(Math.trunc(nRevLines) || 0, 0);
   const rev0 = revRows > 0 ? notes0 + noteRows : null;
   const last = rev0 === null ? notes0 + noteRows - 1 : rev0 + revRows - 1;
-  return { first, areaRows, rM, rP, rAdj, rS, rT, notes0, noteRows, rev0, last };
+  return { first, areaRows, rSafety, rM, rP, rAdj, rS, rT, notes0, noteRows, rev0, last };
 }
 
 /**
  * Rows of the detail sheet: title and header (rows 1 and 2), then for every group a header row, one row per row
  * of the group and a subtotal row, then 총 소계, the optional tail rows and GRAND TOTAL.
  * @param {import('../core/calc.js').Totals} totals
- * @param {boolean} tailRows  whether the rows 관리비 / 기업이윤 / 조정 / 합계 follow 총 소계
+ * @param {boolean} tailRows  whether the rows (안전관리비 /) 관리비 / 기업이윤 / 조정 / 합계 follow 총 소계
+ * @param {boolean} [safety=false]  whether the quote has a 안전관리비 line
  * @returns {DetailLayout}
  */
-export function detailLayout(totals, tailRows) {
+export function detailLayout(totals, tailRows, safety = false) {
   let r = 2;
   const groups = (totals?.groups ?? []).map((group) => {
     const header = r;
@@ -232,6 +238,11 @@ export function detailLayout(totals, tailRows) {
   r += 1;
   let tail = null;
   if (tailRows) {
+    let safetyRow = null;
+    if (safety) {
+      safetyRow = r;
+      r += 1;
+    }
     const mgmt = r;
     const profit = r + 1;
     r += 2;
@@ -240,7 +251,7 @@ export function detailLayout(totals, tailRows) {
       adjust = r;
       r += 1;
     }
-    tail = { mgmt, profit, adjust, sum: r };
+    tail = { safety: safetyRow, mgmt, profit, adjust, sum: r };
     r += 1;
   }
   return { groups, total, tail, grand: r, last: r };
@@ -349,7 +360,7 @@ function coverTable(s, quote, totals, layout, detail) {
   const L = LABEL.cover;
   const pricing = quote?.pricing ?? {};
   const groups = quote?.groups ?? [];
-  const { first, rM, rP, rAdj, rS, rT } = layout;
+  const { first, areaRows, rSafety, rM, rP, rAdj, rS, rT } = layout;
   const nGroups = totals.groups.length;
 
   // table header (rows 14 and 15)
@@ -394,9 +405,13 @@ function coverTable(s, quote, totals, layout, detail) {
     raise(s, r, Math.max(heightOf(nf), heightOf(sf), heightOf(rf)));
   });
 
-  // 관리비 and 기업이윤 on the sum of the whole item area
-  const base = rangeRef(first, CV.H, rM - 1, CV.H);
-  const markups = [[rM, L.mgmt, pricing.mgmtRate, totals.mgmtWon], [rP, L.profit, pricing.profitRate, totals.profitWon]];
+  // (안전관리비,) 관리비 and 기업이윤 on the sum of the whole item area; no mark-up is taken on another one
+  const base = rangeRef(first, CV.H, first + areaRows - 1, CV.H);
+  const markups = [
+    ...(rSafety === null ? [] : [[rSafety, L.safety, pricing.safetyRate, totals.safetyWon]]),
+    [rM, L.mgmt, pricing.mgmtRate, totals.mgmtWon],
+    [rP, L.profit, pricing.profitRate, totals.profitWon],
+  ];
   markups.forEach(([r, label, rate, won], i) => {
     put(s, r, CV.B, nGroups + 1 + i, { h: 'center' });
     put(s, r, CV.C, label, { h: 'left' });
@@ -617,12 +632,17 @@ function buildDetail(quote, totals, opts, layout, cover) {
       putFormula(s, r, DT.F, formula, won / unit, sum ? { ...style, bold: true, fill: DETAIL.fill.sum } : style);
       rule(r, 'b', sum ? 'thin' : 'hair');
     };
+    if (tail.safety !== null && cover.rSafety !== null) {
+      tailRow(tail.safety, `${L.safety} (${rateOf(pricing.safetyRate) ?? 0}%)`,
+        `${coverCell(cover.rSafety)}${toUnits}`, totals.safetyWon);
+    }
     tailRow(tail.mgmt, `${L.mgmt} (${rateOf(pricing.mgmtRate) ?? 0}%)`, `${coverCell(cover.rM)}${toUnits}`,
       totals.mgmtWon);
     tailRow(tail.profit, `${L.profit} (${rateOf(pricing.profitRate) ?? 0}%)`, `${coverCell(cover.rP)}${toUnits}`,
       totals.profitWon);
     if (tail.adjust !== null) {
-      tailRow(tail.adjust, L.adjust, `${F(tail.sum)}-${F(t)}-${F(tail.mgmt)}-${F(tail.profit)}`, totals.adjustWon);
+      const parts = [t, tail.safety, tail.mgmt, tail.profit].filter((r) => r !== null).map((r) => F(r));
+      tailRow(tail.adjust, L.adjust, `${F(tail.sum)}-${parts.join('-')}`, totals.adjustWon);
     }
     tailRow(tail.sum, L.sum, `${coverCell(cover.rT)}${toUnits}`, totals.totalWon, true);
   }
@@ -662,8 +682,9 @@ export function buildQuoteWorkbook(quote, totals, opts = {}) {
   const options = opts ?? {};
   const notes = resolveNotes(quote, totals).lines;
   const revisions = Array.isArray(options.revisionLines) ? options.revisionLines.map(text) : [];
-  const cover = coverLayout(totals.groups.length, notes.map(noteHeight), revisions.length);
-  const detail = detailLayout(totals, quote?.pricing?.tailRows === true);
+  const safety = Number.isFinite(quote?.pricing?.safetyRate);
+  const cover = coverLayout(totals.groups.length, notes.map(noteHeight), revisions.length, safety);
+  const detail = detailLayout(totals, quote?.pricing?.tailRows === true, safety);
   const project = text(quote?.header?.project).trim();
   const workbook = newWorkbook({
     title: project === '' ? DOC_TITLE : `${DOC_TITLE} ${project}`,

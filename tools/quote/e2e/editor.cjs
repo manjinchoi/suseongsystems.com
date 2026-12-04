@@ -214,6 +214,23 @@ const T = 6000;
   }, Q1));
   t.equal('an unchanged quote is not written again', modifiedAfter, modifiedBefore);
 
+  // ---- 3b. 안전관리비: an optional rate, empty means no line ------------------------------------------------
+  const safetyLine = page.locator('.ed-sum__line').filter({ hasText: '안전관리비' });
+  t.equal('안전관리비 starts empty', await field('safetyRate').inputValue(), '');
+  t.equal('no 안전관리비 line while it is empty', await safetyLine.count(), 0);
+  await typeInto(field('safetyRate'), '3');
+  t.check('안전관리비 3% 533,100', await seen(safetyLine.filter({ hasText: '안전관리비 3%' }).filter({ hasText: '533,100' })));
+  t.equal('the sum includes it', (await sumLine('소계').textContent()).trim(), '20,080,100');
+  t.equal('合計金額 after rounding', (await total.textContent()).trim(), '20,000,000');
+  await typeInto(field('safetyRate'), '');
+  t.check('emptying the field removes the line', await gone(safetyLine));
+  t.equal('the sum is as before', (await sumLine('소계').textContent()).trim(), '19,547,000');
+  await leaveFields();
+  await ctrl('z');
+  t.check('undo brings the 3% back', await seen(safetyLine.filter({ hasText: '안전관리비 3%' })));
+  await ctrl('z');
+  t.check('undone to the saved quote, nothing is unsaved', await gone(dirtyMark));
+
   // ---- 4. undo and redo --------------------------------------------------------------------------------------
   await typeInto(field('customer'), '테스트산업(주) 2공장');
   t.check('the customer edit shows in the title line', await seen(titleMeta.filter({ hasText: '테스트산업(주) 2공장' })));

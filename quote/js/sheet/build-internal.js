@@ -334,6 +334,9 @@ function summarySheet(quote, t, settings, now) {
   const pricing = isRecord(quote?.pricing) ? quote.pricing : {};
   const rDirect = r;
   figureLine(sheet, r++, '직접비', t.directWon);
+  if (Number.isFinite(pricing.safetyRate)) {
+    figureLine(sheet, r++, '안전관리비', t.safetyWon, rateText(pricing.safetyRate));
+  }
   figureLine(sheet, r++, '관리비', t.mgmtWon, rateText(pricing.mgmtRate));
   const rProfit = r;
   figureLine(sheet, r++, '기업이윤', t.profitWon, rateText(pricing.profitRate));

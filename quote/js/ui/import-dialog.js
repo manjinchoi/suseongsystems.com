@@ -1,5 +1,5 @@
 // The dialog 'import' (엑셀 가져오기). Quotations made by hand in Excel on the standard form (sheets 견적갑 + 내역서)
-// come in, several at once. Per file it shows plainly whether this program read the same money as the file holds
+// and quotations made by the Cowork quotation skill come in, several at once. Per file it shows plainly whether this program read the same money as the file holds
 // (every subtotal and total of the file beside this program's own calculation), what it read (header, groups and
 // rows), the lines it could not read as rows (each kept as a note or dropped) and what it read with doubt.
 // Only ticked files are saved, as work files with status 가져옴; a file whose amounts differ can be ticked only after
@@ -15,7 +15,8 @@ import { HEADER_FIELDS, LABELS } from '../core/labels.js';
 import { formatInt, milliToText } from '../core/num.js';
 
 const TEXT = Object.freeze({
-  intro1: '표준 양식(견적갑 + 내역서 시트)으로 만든 .xlsx 견적서를 가져옵니다. 여러 파일을 한 번에 고를 수 있습니다.',
+  intro1: '표준 양식(견적갑 + 내역서 시트)이나 코워크로 만든 .xlsx 견적서를 가져옵니다. 여러 파일을 한 번에 고를 수 있습니다.',
+  coworkForm: '코워크 견적 (1SET 내역을 행으로 펼침)',
   intro2: '파일마다 읽은 금액을 확인한 뒤, 고른 파일만 "선택한 N건 저장"으로 저장합니다. 그 전에는 아무것도 저장하지 않습니다.',
   needsFolder: '작업 폴더를 연결해야 가져온 견적을 저장할 수 있습니다.',
   reading: '파일을 읽는 중입니다…',
@@ -126,10 +127,12 @@ function Comparison({ lines }) {
     </table>`;
 }
 
-function Facts({ quote }) {
+function Facts({ quote, form }) {
   const items = [
+    ...(form === 'cowork' ? [['양식', TEXT.coworkForm]] : []),
     ...HEADER_FIELDS.map((field) => [LABELS.header[field], quote.header?.[field]]),
     ['관리비 · 기업이윤', `${rateText(quote.pricing?.mgmtRate)} · ${rateText(quote.pricing?.profitRate)}`],
+    ...(typeof quote.pricing?.safetyRate === 'number' ? [['안전관리비', rateText(quote.pricing.safetyRate)]] : []),
     ['合計金額 조정', adjustText(quote.pricing?.adjust)],
   ];
   return html`
@@ -235,7 +238,7 @@ function Detail({ entry, id, locked, onAck, onChoose }) {
         </section>
         <section class="imp-sec">
           <h4 class="imp-sec__title">읽은 기본정보</h4>
-          <${Facts} quote=${quote} />
+          <${Facts} quote=${quote} form=${result.form} />
         </section>
       </div>
       ${result.issues.length > 0 && html`
