@@ -1,0 +1,421 @@
+/*
+ * 견적 작성 — the tab 점검 (classes "chk-…") and the finalize dialog (classes "chk-fin…").
+ * Design tokens of app.css only; state classes are "is-…".
+ */
+
+.chk-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding-bottom: var(--sp-6);
+}
+
+/* ---- headline: 오류 N · 경고 N · 확인함 N · 통과 N ---- */
+.chk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-6);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.chk-counts {
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.chk-counts__sep {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.chk-count b {
+  font-weight: 700;
+}
+
+.chk-count.is-error b {
+  color: var(--danger);
+}
+
+.chk-count.is-warn b {
+  color: var(--warn);
+}
+
+.chk-count.is-pass b,
+.chk-count.is-acked b {
+  color: var(--ok);
+}
+
+.chk-head__note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-none {
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--ok);
+  border-radius: var(--radius);
+  background: var(--ok-soft);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* ---- sections ---- */
+.chk-sec {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.chk-sec__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.chk-sec__count {
+  color: var(--ink-muted);
+}
+
+.chk-sec__sub {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.chk-sec__lead,
+.chk-sec__empty {
+  padding: var(--sp-2) var(--sp-4) 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-sec__empty {
+  padding-bottom: var(--sp-2);
+}
+
+.chk-sec--errors {
+  border-color: var(--danger);
+}
+
+.chk-sec--errors > .chk-sec__title {
+  background: var(--danger-soft);
+}
+
+.chk-sec--warns > .chk-sec__title {
+  background: var(--warn-soft);
+}
+
+/* ---- one check ---- */
+.chk-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.chk-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.chk-item:first-child {
+  border-top: 0;
+}
+
+.chk-item > .ui-mark {
+  margin-top: 2px;
+}
+
+.chk-item__body {
+  min-width: 0;
+}
+
+.chk-item__title {
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.chk-item__detail {
+  margin-top: 2px;
+  font-size: var(--fs-small);
+  line-height: 20px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.chk-item__note,
+.chk-item__who {
+  margin-top: var(--sp-1);
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-item__reason {
+  margin-top: 2px;
+  font-size: var(--fs-small);
+  line-height: 20px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.chk-item__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.chk-item.is-acked .chk-item__title {
+  font-weight: 400;
+}
+
+/* the reason the approver writes under an error */
+.chk-reason {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.chk-reason__acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+/* the two manual checks */
+.chk-item--manual {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+
+.chk-item--manual .chk-item__who {
+  margin-top: 0;
+}
+
+.chk-manual {
+  font-weight: 600;
+  line-height: 22px;
+}
+
+/* passed lines: compact chips */
+.chk-passes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-pass {
+  color: var(--ink-muted);
+}
+
+/* ---- what changed since the previous submission ---- */
+.chk-diff {
+  border-color: var(--brand);
+}
+
+.chk-diff > .chk-sec__title {
+  background: var(--brand-soft);
+}
+
+.chk-diff__scroll {
+  overflow-x: auto;
+}
+
+.chk-diff__table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  line-height: 20px;
+  table-layout: fixed;
+}
+
+.chk-diff__table th,
+.chk-diff__table td {
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.chk-diff__table thead th {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.chk-diff__table tbody th {
+  width: 26%;
+  font-weight: 600;
+}
+
+.chk-diff__table .is-num {
+  width: 120px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chk-diff__total {
+  padding: var(--sp-3) var(--sp-4);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.chk-diff__delta {
+  font-weight: 400;
+}
+
+/* ---- finalize dialog ---- */
+.chk-fin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.chk-fin__lead {
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-fin__facts {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.chk-fin__facts > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--sp-3);
+  line-height: 24px;
+}
+
+.chk-fin__facts dt {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.chk-fin__facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chk-fin__total {
+  font-weight: 700;
+}
+
+.chk-fin__vat {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.chk-fin__diff {
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-fin__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+}
+
+.chk-fin__block-title {
+  font-weight: 600;
+}
+
+.chk-fin__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-fin__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.chk-fin__list .ui-mark {
+  margin-top: 2px;
+}
+
+.chk-fin__more {
+  padding-left: var(--sp-6);
+  color: var(--ink-muted);
+}
+
+.chk-fin__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-small);
+}
+
+.chk-fin__seal {
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.chk-fin__seal.is-missing {
+  color: var(--warn);
+}
+
+@media (max-width: 720px) {
+  .chk-item {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .chk-item__acts {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .chk-reason {
+    grid-column: 1 / -1;
+  }
+
+  .chk-item--manual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

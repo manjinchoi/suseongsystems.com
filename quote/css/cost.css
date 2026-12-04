@@ -1,0 +1,903 @@
+/* 견적 작성 — 원가·마진, 품목 불러오기, 단가표 등록 */
+
+/* ===================================================================================================================
+   원가·마진 tab
+   =================================================================================================================== */
+.cost-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.cost-sec-title {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cost-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+/* ---- Summary cards ---- */
+.cost-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.cost-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  min-width: 0;
+  padding: 6px var(--sp-3);
+}
+
+.cost-card + .cost-card {
+  border-left: 1px solid var(--line);
+}
+
+.cost-card dt {
+  flex: 1 1 100%;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+}
+
+.cost-card dd {
+  margin: 0;
+}
+
+.cost-card__value {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cost-card__sub {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.cost-card__sub.is-warn {
+  color: var(--warn);
+}
+
+/* ---- Nego simulation ---- */
+.cost-nego {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.cost-nego__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.cost-nego__label {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.cost-nego__input {
+  width: 140px;
+}
+
+.cost-nego__result {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-nego__note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.cost-nego__warn {
+  color: var(--warn);
+}
+
+/* ---- The table: its own scroll box, the header row stays on top ----
+   (cost-tab.js sets max-height to the room left in the editor pane; the value here is the fallback) */
+.cost-scroll {
+  min-height: 0;
+  max-height: calc(100vh - 250px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.cost-table {
+  width: 100%;
+  /* 품목 keeps 230 px. A narrower pane scrolls the table sideways inside its box, with 품목 held at the left
+     (on a 1440 px screen 품목 … 판정 stay in view; 근거 and 대조 자료 are a scroll away). */
+  min-width: 1042px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: var(--fs-small);
+}
+
+/* 품목 (cost-w-item) takes what the other columns leave. */
+.cost-w-amount { width: 88px; }
+.cost-w-unit { width: 148px; }
+.cost-w-cost { width: 88px; }
+.cost-w-ratio { width: 156px; }
+.cost-w-verdict { width: 64px; }
+.cost-w-basis { width: 72px; }
+.cost-w-ref { width: 196px; }
+
+.cost-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 30px;
+  padding: 0 var(--sp-2);
+  background: var(--brand-deep);
+  color: var(--on-brand);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cost-table thead th.cost-th-num {
+  text-align: right;
+}
+
+/* 원가율: the name over the scale of the bars ("0 — 78 · 88 · 100 — 120%"). */
+.cost-table thead th.cost-th-rate {
+  height: auto;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.25;
+  text-overflow: clip;
+}
+
+.cost-th-rate__name,
+.cost-scale {
+  display: block;
+}
+
+.cost-scale {
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+/* 품목 stays at the left while the table is scrolled sideways. */
+.cost-table .cost-c-item {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface-raised);
+  box-shadow: inset -1px 0 0 var(--line);
+}
+
+.cost-table thead th.cost-c-item {
+  z-index: 3;
+  background: var(--brand-deep);
+  box-shadow: none;
+}
+
+.cost-table td,
+.cost-table tbody th {
+  height: 34px;
+  padding: 2px var(--sp-2);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  text-align: left;
+  font-weight: 400;
+}
+
+.cost-c-amount,
+.cost-c-cost {
+  white-space: nowrap;
+}
+
+.cost-table td.cost-c-amount,
+.cost-table td.cost-c-cost {
+  text-align: right;
+}
+
+/* The ratio and its bar. */
+.cost-rate {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.cost-ratio {
+  flex: 0 0 48px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cost-rate .cost-bar {
+  flex: 1 1 auto;
+}
+
+/* A field scrolled to sits below the header row and right of 품목, not under them. */
+.cost-table [data-cell] {
+  scroll-margin-top: 48px;
+  scroll-margin-left: 240px;
+}
+
+/* ---- Group lines ---- */
+.cost-group > th,
+.cost-group > td,
+.cost-table .cost-group > .cost-c-item {
+  border-top: 1px solid var(--line-strong);
+  background: var(--brand-soft);
+  font-weight: 700;
+}
+
+.cost-table .cost-group > th {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cost-group__no {
+  display: inline-block;
+  min-width: 1.2em;
+}
+
+/* ---- Row lines ---- */
+.cost-row:hover > td,
+.cost-row:focus-within > td,
+.cost-table .cost-row:hover > .cost-c-item,
+.cost-table .cost-row:focus-within > .cost-c-item {
+  background: var(--surface);
+}
+
+.cost-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.cost-item__no {
+  flex: none;
+  min-width: 2em;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.cost-item__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cost-item__name {
+  overflow-wrap: anywhere;
+}
+
+.cost-item__spec,
+.cost-item__source {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+
+.cost-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-1);
+  margin-top: 2px;
+}
+
+.cost-recheck {
+  white-space: nowrap;
+}
+
+.cost-hint {
+  color: var(--warn);
+  font-size: var(--fs-label);
+  line-height: 1.35;
+}
+
+.cost-unit {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cost-unit .ui-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.cost-parts-btn {
+  flex: none;
+  height: var(--control-h-sm);
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.cost-parts-btn:hover,
+.cost-parts-btn[aria-expanded="true"] {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.cost-parts-btn.is-set {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.cost-parts-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The cell controls look like text until they are pointed at or have the focus (as on 내역). */
+.cost-table .ui-input,
+.cost-table .ui-select__control {
+  border-color: transparent;
+  background: transparent;
+}
+
+.cost-table .ui-input {
+  padding: 0 6px;
+}
+
+.cost-table .ui-select--sm .ui-select__control {
+  padding-left: 6px;
+  padding-right: 20px;
+}
+
+.cost-table .ui-select::after {
+  right: 8px;
+  opacity: 0;
+}
+
+.cost-table .ui-select:hover::after,
+.cost-table .ui-select:focus-within::after {
+  opacity: 1;
+}
+
+.cost-table .ui-input:hover:where(:not(:disabled)),
+.cost-table .ui-select__control:hover:where(:not(:disabled)) {
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+}
+
+.cost-table .ui-input:focus,
+.cost-table .ui-select__control:focus {
+  border-color: var(--brand);
+  background: var(--surface-raised);
+}
+
+.cost-table .ui-input:focus-visible,
+.cost-table .ui-select__control:focus-visible {
+  outline-offset: -1px;
+}
+
+.cost-table .ui-input:disabled,
+.cost-table .ui-select__control:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  cursor: default;
+}
+
+.cost-table .ui-select:has(.ui-select__control:disabled)::after {
+  display: none;
+}
+
+/* An empty unit cost shows a faint underline, so that the place to type can be found. */
+.cost-unit .ui-input:placeholder-shown:not(:disabled):not(:focus) {
+  border-bottom-color: var(--line);
+}
+
+.cost-select {
+  display: block;
+  width: 100%;
+}
+
+.cost-ref {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cost-ref .cost-ref__kind {
+  flex: 0 0 112px;
+  width: 112px;
+}
+
+.cost-ref .ui-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* ---- Cost ratio bar ---- */
+.cost-bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  background: var(--line);
+}
+
+.cost-bar__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--line-strong);
+}
+
+.cost-bar__fill.is-tight,
+.cost-bar__fill.is-watch {
+  background: var(--accent);
+}
+
+.cost-bar__fill.is-over {
+  background: var(--danger);
+}
+
+.cost-bar__mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  margin-left: -1px;
+  background: var(--ink-muted);
+}
+
+.cost-verdict {
+  white-space: nowrap;
+}
+
+/* ---- Cost parts (opened under a row) ---- */
+.cost-parts > td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* The parts stay in view while the table is scrolled sideways. */
+.cost-parts__box {
+  position: sticky;
+  left: var(--sp-8);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+  width: max-content;
+  max-width: 720px;
+}
+
+.cost-part {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 112px;
+}
+
+.cost-part__label {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.cost-parts .ui-input {
+  width: 100%;
+  border-color: var(--line);
+  background: var(--surface-raised);
+}
+
+.cost-parts__sum {
+  align-self: center;
+  padding-top: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cost-parts__hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.cost-empty td {
+  height: auto;
+  padding: var(--sp-8) var(--sp-4);
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+/* ---- Risk notes ---- */
+.cost-risks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.cost-risks__empty,
+.cost-risks__sum {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.cost-risks__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cost-risk {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 140px 150px auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.cost-risk__no {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+
+.cost-risk .ui-select {
+  display: block;
+}
+
+.cost-foot {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+@media (max-width: 900px) {
+  .cost-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cost-card + .cost-card {
+    border-left: 0;
+  }
+
+  .cost-card:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+
+  .cost-card:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .cost-risk {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .cost-risk .cost-risk__kind,
+  .cost-risk .cost-risk__amount {
+    grid-column: 2 / 4;
+  }
+}
+
+/* ===================================================================================================================
+   품목 불러오기 / 단가표에 등록 (dialogs)
+   =================================================================================================================== */
+.pick-dialog .ui-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.pick-dialog .ui-dialog__foot {
+  align-items: center;
+}
+
+.pick-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.pick-search .pick-search__input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.pick-search__unit {
+  flex: none;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+}
+
+.pick-banner {
+  margin: 0;
+}
+
+.pick-banner__title,
+.pick-banner__more {
+  margin: 0;
+}
+
+.pick-banner__list {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-5);
+}
+
+.pick-banner__list li {
+  overflow-wrap: anywhere;
+}
+
+.pick-banner__note {
+  margin: var(--sp-1) 0 0;
+}
+
+.pick-status {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.pick-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+}
+
+.pick-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.pick-sec__title {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.pick-hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick-hit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px 220px 76px;
+  align-items: start;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+
+.pick-hit:last-child {
+  border-bottom: 0;
+}
+
+.pick-hit:hover {
+  background: var(--surface);
+}
+
+.pick-hit.is-done {
+  background: var(--ok-soft);
+}
+
+.pick-hit__item,
+.pick-hit__from {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pick-hit__name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pick-hit__spec {
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.pick-hit__figures {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.pick-hit__unit {
+  color: var(--ink-muted);
+}
+
+.pick-hit__price {
+  font-weight: 600;
+}
+
+.pick-hit__from {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.pick-hit__line {
+  overflow-wrap: anywhere;
+}
+
+.pick-hit__act {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pick-more {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.pick-empty {
+  margin: 0;
+}
+
+.pick-note {
+  flex: 1 1 320px;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-size: var(--fs-small);
+}
+
+/* ---- 단가표에 등록 ---- */
+.pick-lead {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+
+.pick-reg-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick-reg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1.4fr);
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+
+.pick-reg-row:last-child {
+  border-bottom: 0;
+}
+
+.pick-reg-row.is-skipped {
+  color: var(--ink-muted);
+}
+
+.pick-reg-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pick-reg-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pick-reg-pos {
+  margin-right: var(--sp-1);
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.pick-reg-spec {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+
+.pick-reg-figs {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pick-reg-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.pick-reg-diff {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.pick-reg-skip {
+  color: var(--warn);
+  font-size: var(--fs-label);
+}
+
+@media (max-width: 720px) {
+  .pick-hit {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pick-hit__from {
+    grid-column: 1 / 2;
+  }
+
+  .pick-reg-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pick-reg-state {
+    justify-content: flex-start;
+  }
+}

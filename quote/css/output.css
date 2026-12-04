@@ -1,0 +1,523 @@
+/* 견적 작성 — 미리보기·출력 (classes "out-…"), 엑셀 가져오기 (classes "imp-…")
+ * Design tokens of app.css only; state classes are "is-…". The paper itself is drawn by paper.css.
+ */
+
+/* ===== output tab (out-) ===== */
+
+/* paper view | actions (260 px); the actions stay in sight while the pages scroll */
+.out-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.out-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.out-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.out-zoom {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.out-fail {
+  color: var(--danger);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+/* The pages are the document: nothing of the app's own text settings may reach them. */
+.out-paper {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  letter-spacing: normal;
+  line-height: normal;
+  text-align: left;
+  text-transform: none;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* 100 %: the pages keep their size and the view scrolls sideways when they are wider than it */
+.out-paper.is-actual .paper-root {
+  width: max-content;
+  min-width: 100%;
+}
+
+.out-wait {
+  padding: var(--sp-12) var(--sp-4);
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.out-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.out-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.out-sec + .out-sec {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.out-sec__title {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.out-acts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.out-acts > .ui-btn {
+  width: 100%;
+}
+
+.out-note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.out-note.is-warn {
+  color: var(--warn);
+}
+
+/* the documents made here are drafts (not the approver's PC, or no work folder) */
+.out-note--draft {
+  padding: var(--sp-2);
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--ink);
+}
+
+.out-seal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-top: var(--sp-1);
+}
+
+.out-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.out-line {
+  overflow-wrap: anywhere;
+}
+
+.out-line.is-draft {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.out-line.is-final {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.out-line.is-missing {
+  color: var(--ink-muted);
+}
+
+.out-line--file {
+  display: flex;
+  flex-direction: column;
+}
+
+.out-line__label {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.out-line__file {
+  word-break: break-all;
+}
+
+/* narrower windows: the actions above the pages */
+@media (max-width: 1100px) {
+  .out-tab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the sections side by side, so that the pages are not pushed far down */
+  .out-side {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    order: -1;
+  }
+
+  .out-side > .out-banner,
+  .out-side > .out-sec:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .out-sec + .out-sec {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .out-acts {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .out-acts > .ui-btn {
+    width: auto;
+  }
+}
+
+/* ===== import dialog (imp-) ===== */
+
+.imp-dialog .ui-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.imp-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-intro p,
+.imp-banner {
+  margin: 0;
+}
+
+/* counts on the left, 파일 (더) 고르기 on the right; before any file the button stands alone */
+.imp-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.imp-summary__counts {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.imp-summary__busy {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-summary__counts ~ .imp-summary__choose {
+  margin-left: auto;
+}
+
+/* ---- one line per file ---- */
+.imp-files {
+  table-layout: auto;
+}
+
+.imp-files > thead > tr > th,
+.imp-files > tbody > tr > td {
+  vertical-align: top;
+}
+
+.imp-files__pick,
+.imp-file__pick {
+  width: 64px;
+}
+
+.imp-file__pick .ui-check {
+  min-height: 20px;
+}
+
+.imp-file__result,
+.imp-file__act {
+  white-space: nowrap;
+}
+
+.imp-file__act {
+  width: 1%;
+  text-align: right;
+}
+
+.imp-file__toggle {
+  margin: -3px 0;
+}
+
+.imp-file__file {
+  min-width: 160px;
+}
+
+.imp-file__name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.imp-file__hint {
+  display: block;
+  color: var(--warn);
+  font-size: var(--fs-label);
+  line-height: 18px;
+}
+
+.imp-file__customer,
+.imp-file__project {
+  overflow-wrap: anywhere;
+}
+
+.imp-file__reason {
+  color: var(--danger);
+}
+
+.imp-file.is-unreadable > td,
+.imp-file.is-saved > td {
+  color: var(--ink-muted);
+}
+
+.imp-file.is-unreadable > .imp-file__reason {
+  color: var(--danger);
+}
+
+.imp-file.is-open > td {
+  background: var(--surface);
+}
+
+/* ---- the detail under its line ---- */
+.imp-files > tbody > .imp-detail-row > td {
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  border-top-color: var(--line);
+  background: var(--surface);
+}
+
+.imp-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.imp-detail__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.imp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.imp-sec__title {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.imp-sec__unit {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.imp-sec__note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: 18px;
+}
+
+/* tables inside the detail: light heads, so that they do not compete with the list of files */
+.imp-table {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-collapse: collapse;
+  background: var(--surface-raised);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-files .imp-table th {
+  padding: 4px var(--sp-2);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
+  letter-spacing: 0;
+}
+
+.imp-files .imp-table td {
+  padding: 4px var(--sp-2);
+  vertical-align: top;
+}
+
+.imp-compare tr.is-diff > td {
+  background: var(--warn-soft);
+  font-weight: 600;
+}
+
+.imp-compare tr.is-diff > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.imp-rows tr.is-note > td {
+  color: var(--ink-muted);
+}
+
+.imp-ack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+
+.imp-ack__note {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 18px;
+}
+
+.imp-facts {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-facts__item {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.imp-facts dt {
+  color: var(--ink-muted);
+}
+
+.imp-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.imp-issues {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-6);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-unparsed {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  list-style: none;
+}
+
+.imp-unparsed__line {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 6px var(--sp-2);
+  font-size: var(--fs-small);
+  line-height: 20px;
+}
+
+.imp-unparsed__line + .imp-unparsed__line {
+  border-top: 1px solid var(--line);
+}
+
+.imp-unparsed__where {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.imp-unparsed__text {
+  overflow-wrap: anywhere;
+}
+
+.imp-unparsed__choice {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+/* narrower windows: the comparison above the header facts */
+@media (max-width: 900px) {
+  .imp-detail__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .imp-unparsed__line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
+  }
+}
+
+/* ---- printing ---- */
+/* The tab prints the paper view in print mode (html.printing, paper.css). Any other print of the app page (Ctrl+P on
+   another screen) shows only the note where to print (quote/index.html), not the screen. */
+@media print {
+  html:not(.printing) body > :not(.app-print-note) {
+    display: none !important;
+  }
+
+  html:not(.printing) .app-print-note {
+    display: block;
+    margin: 20mm 0 0;
+    color: #000;
+    font-size: 14pt;
+    line-height: 1.6;
+  }
+}

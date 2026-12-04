@@ -21,6 +21,10 @@
 | `robots.txt`, `sitemap.xml` | 검색엔진 등록용 |
 | `CNAME` | 사용자 도메인 `suseongsystems.com` |
 | `404.html` | 없는 주소로 들어왔을 때 보여 주는 페이지 |
+| `quote/` | 견적 작성 프로그램 https://suseongsystems.com/quote/ (아래 '견적 프로그램') |
+| `quote/js/vendor/` | 고정 버전 라이브러리: Preact 10.29.8 (MIT), htm 3.1.1 (Apache-2.0), fflate 0.8.3 (MIT). 출처·바꾼 점·sha256은 그 폴더의 `README.md` |
+| `tools/quote/` | 견적 프로그램의 시험·확인 도구 (단위 시험, 브라우저 시험, 엑셀 재계산 확인). 프로그램 동작에는 쓰이지 않습니다 |
+| `package.json` | 견적 프로그램 단위 시험 실행용 (`npm test`). 설치할 패키지는 없습니다 |
 
 ## 설계 영상
 
@@ -45,6 +49,22 @@
 - 한국어 페이지(`index.html`)를 고친 뒤 `python3 tools/make_en.py`를 실행하면 `en/index.html`이 다시 만들어집니다. 바뀐 한국어 문장이 번역표에 없으면 스크립트가 `NOT FOUND`로 멈추니, 번역표에 그 문장을 더하고 다시 실행합니다.
 - 영문 페이지에만 있는 것: 영문 워드마크 로고(`#ss-logo-en`), '주요 고객사' 자리의 진출 지역(Where we work), 문의 자료 목록의 'Plant location', 구글 지도 링크
 - 두 페이지는 `hreflang`으로 서로 연결되어 있고, 머리말 메뉴의 `EN` / `KO`로 오갑니다.
+
+## 견적 프로그램 (quote/)
+
+직원이 견적서(견적갑·내역서)를 작성하고, 점검을 거쳐 확정자가 확정(R0)·개정(R1, R2 …)하고, 고객 제출용 엑셀·PDF와 내부용 원가계산서를 만드는 프로그램입니다. 브라우저 안에서만 동작하는 정적 페이지이며 빌드 과정이 없습니다.
+
+- PC(크롬·엣지)에서 회사 공유 폴더를 '작업 폴더'로 연결해 씁니다. 휴대폰은 견적 파일을 열어 보기와 간단한 수정만 합니다.
+- 견적 자료는 이 저장소에 넣지 않습니다. 견적 파일(`견적작업/*.json`), `설정.json`(요율·M/D 단가·기본 문구·확정자), `품목단가표.xlsx`는 작업 폴더에, 직인 그림과 작성 중 임시 저장본은 그 PC의 브라우저에만 저장됩니다.
+- 페이지는 다른 주소로 아무것도 보내지 않습니다. 보안 정책(`default-src 'none'`, 스크립트·스타일은 같은 사이트 파일만)으로 막혀 있고 외부 CDN·글꼴·분석 도구를 쓰지 않습니다. 검색엔진 등록 제외(`noindex`)이며 홈페이지 메뉴·`sitemap.xml`·`robots.txt`에도 넣지 않습니다.
+- 시험 자료의 거래처·품목·단가·요율은 전부 가상입니다.
+- 시험
+  - 단위 시험: `npm test` (Node.js 22 이상)
+  - 브라우저 시험: `node tools/quote/e2e/<이름>.cjs` (Playwright와 Chromium 필요. `flow.cjs`가 처음 설정부터 확정·개정·가져오기·휴대폰까지 한 번에 확인합니다)
+  - 엑셀 재계산 확인: `python3 -I tools/quote/scripts/recalc_check.py <파일.xlsx>` (LibreOffice와 openpyxl 필요)
+  - 자세한 것은 `tools/quote/README.md`
+- 라이브러리는 npm 패키지의 배포 파일을 복사해 고정했습니다(`quote/js/vendor/README.md`).
+- `main` 브랜치에 합쳐야 https://suseongsystems.com/quote/ 에 게시됩니다.
 
 ## 도메인 연결 (가비아 DNS)
 
