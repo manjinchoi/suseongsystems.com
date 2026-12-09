@@ -13,7 +13,7 @@ export const COMPANY_PUBLIC = Object.freeze({
 });
 
 export const LOGO_URL = '/logo.png';
-export const LOGO_SIZE = Object.freeze({ w: 1200, h: 118 });
+export const LOGO_SIZE = Object.freeze({ w: 1200, h: 220 });
 
 export const FOLDER_NAME_HINT = '견적프로그램';
 export const WORK_DIR = '견적작업';

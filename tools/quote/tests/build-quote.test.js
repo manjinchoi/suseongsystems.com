@@ -547,11 +547,11 @@ test('draft mark and seal', () => {
 });
 
 test('logo keeps its aspect ratio at F5', () => {
-  const logo = { bytes: pngOf(12, 2, () => [0, 64, 153, 255]), mime: 'image/png', w: 1200, h: 118 };
+  const logo = { bytes: pngOf(12, 2, () => [0, 64, 153, 255]), mime: 'image/png', w: 1200, h: 219 };
   const [image] = build(sampleQuote(), { logo }).cover.images;
   assert.equal(image.key, 'logo');
-  assert.deepEqual([image.r, image.c, image.dx, image.dy, image.w], [4, 5, 4, 12, 280]);
-  assert.ok(Math.abs(image.h - 27.5333) < 0.001);
+  assert.deepEqual([image.r, image.c, image.dx, image.dy, image.w], [4, 5, 4, 8, 200]);
+  assert.ok(Math.abs(image.h - 36.5) < 0.001);
   assert.throws(() => build(sampleQuote(), { logo: { ...logo, w: 0 } }), TypeError);
   assert.throws(() => build(sampleQuote(), { seal: { mime: 'image/png', w: 10, h: 10 } }), TypeError);
 });

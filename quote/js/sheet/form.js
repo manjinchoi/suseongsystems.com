@@ -44,7 +44,7 @@ export const COVER = deepFreeze({
     note: { size: 11, avail: 491 },
     revision: { size: 10, avail: 491 },
   },
-  logo: { r: 4, c: 5, dx: 4, dy: 12, w: 280 }, // F5; drawn 280 px wide, height from the picture's aspect ratio
+  logo: { r: 4, c: 5, dx: 4, dy: 8, w: 200 }, // F5; drawn 200 px wide (2026-12 logo, ~37 px tall), height from the picture's aspect ratio
   seal: { r: 5, c: 8, dx: 10, dy: 2, box: 56 }, // I6; fitted into a 56 x 56 px box and centred in it
   margins: { l: 0.7, r: 0.7, t: 0.75, b: 0.75 }, // inches
 });
