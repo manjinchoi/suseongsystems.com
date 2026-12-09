@@ -189,6 +189,23 @@ test('총괄: the money block adds up in every adjust mode; a total set by hand 
   }
 });
 
+test('총괄: 안전관리비 is a line between 직접비 and 관리비 when the quote has one, and counts in 소계', () => {
+  const quote = costQuote();
+  quote.pricing.safetyRate = 3;
+  const { sheet, wb } = build(quote);
+  const s = sheet('총괄');
+  const value = (label) => getCell(s, rowOf(s, label), 1);
+  const note = (label) => getCell(s, rowOf(s, label), 2)?.v;
+  const rDirect = rowOf(s, '직접비');
+  assert.deepEqual(['안전관리비', '관리비', '기업이윤', '소계'].map((label) => rowOf(s, label)),
+    [rDirect + 1, rDirect + 2, rDirect + 3, rDirect + 4]);
+  assert.deepEqual([value('안전관리비').v, note('안전관리비')], [533100, '3%']);
+  assert.deepEqual([value('소계').f, value('소계').v], [`SUM(B${rDirect + 1}:B${rDirect + 4})`, 20080100]);
+  assert.deepEqual([value('조정').v, value('合計金額').v], [-80100, 20000000]);
+  assert.deepEqual(verifyWorkbook(wb), []);
+  assert.equal(rowOf(build(costQuote()).sheet('총괄'), '안전관리비'), -1, 'no line when the quote has none');
+});
+
 test('단가 근거표: one line per item and M/D row with the figures of the cost tab, and a SUM line', () => {
   const quote = costQuote();
   quote.groups[0].rows.splice(1, 0, newNoteRow('설명 행은 빠집니다'));

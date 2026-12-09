@@ -536,6 +536,46 @@ test('IF with comparisons', () => {
   assert.equal(typeof calc('IF(1,2,3,4)').error, 'string');
 });
 
+test('IFERROR catches Excel error values only; what this evaluator cannot work out stays an error', () => {
+  assert.equal(calc('IFERROR(1/0,"없음")'), '없음');
+  assert.equal(calc('IFERROR(A1/B1,0)', { 'a!A1': 7 }), 0);
+  assert.equal(calc('IFERROR(E4*D4,0)', { 'a!E4': '300', 'a!D4': 10 }), 0);       // #VALUE! from a text
+  assert.equal(calc('IFERROR(E4*D4,0)', { 'a!E4': 300, 'a!D4': 10 }), 3000);
+  assert.equal(calc('IFERROR("x","y")'), 'x');
+  assert.equal(calc('IFERROR(A1,"y")'), 0);                                     // an empty cell is no error
+  assert.equal(calc('IFERROR(#REF!,1)'), 1);
+  assert.equal(calc('IFERROR(A1,2)', {}, 'a'), 0);
+  assert.equal(evalFormula('IFERROR(A1*2,-1)', { sheet: 'a', get: () => ({ error: '#N/A' }) }), -1);
+  assert.equal(calc('IFERROR(1,1/0)'), 1, 'the fallback is only worked out when it is needed');
+  assert.deepEqual(calc('IFERROR(1/0,1/0)'), { error: '#DIV/0!' });
+  assert.equal(calc('iferror(1/0,5)'), 5);
+  // A function or name this evaluator does not know: Excel may well show a value, so no fallback is guessed.
+  assert.deepEqual(calc('IFERROR(NUMBERSTRING(1500,1),"x")'), { error: `${NO_FUNCTION}: NUMBERSTRING` });
+  assert.deepEqual(calc('IFERROR(Rate*2,0)'), { error: `${NO_NAME}: Rate` });
+  assert.deepEqual(calc('"合計 : "&IFERROR(NUMBERSTRING(H1,1),TEXT(H1,"#,##0"))', { 'a!H1': 7100000 }),
+    { error: `${NO_FUNCTION}: NUMBERSTRING` });
+  assert.equal(typeof calc('IFERROR(1)').error, 'string');
+  assert.equal(typeof calc('IFERROR(1,2,3)').error, 'string');
+});
+
+test('TRUNC cuts towards zero, to whole numbers or to the given digits, like ROUNDDOWN', () => {
+  assert.equal(calc('TRUNC(7107700,-4)'), 7100000);
+  assert.equal(calc('TRUNC(-7107700,-4)'), -7100000);
+  assert.equal(calc('TRUNC(H1,-4)', { 'a!H1': 7109999.6 }), 7100000);
+  assert.equal(calc('TRUNC(2.789)'), 2);
+  assert.equal(calc('TRUNC(-2.789)'), -2);
+  assert.equal(calc('TRUNC(2.789,2)'), 2.78);
+  assert.equal(calc('TRUNC(A1)'), 0);
+  assert.equal(calc('trunc(19.99,0)'), 19);
+  assert.deepEqual(calc('TRUNC("x")'), { error: '#VALUE!' });
+  assert.deepEqual(calc('TRUNC(1/0,-4)'), { error: '#DIV/0!' });
+  assert.equal(typeof calc('TRUNC()').error, 'string');
+  assert.equal(typeof calc('TRUNC(1,2,3)').error, 'string');
+  for (const [x, digits] of [[188700.4, 0], [1234.5678, 2], [-1234.5678, 1], [99999, -4], [0.1 + 0.2, 1], [45 * 0.7, 0]]) {
+    assert.equal(calc(`TRUNC(${x},${digits})`), calc(`ROUNDDOWN(${x},${digits})`), `${x}, ${digits}`);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------------------------------------------
@@ -1148,4 +1188,39 @@ test('standard form: 13 groups shift the cover rows and make a long + chain', ()
   assert.ok(direct > 0 && total > 0);
   assert.deepEqual(verifyWorkbook(book), []);
   assert.equal(recalcWorkbook(book).values.get('견적갑!H34'), total);
+});
+
+test('SUBTOTAL(9, ...) sums like SUM but leaves out the cells whose formula uses SUBTOTAL', () => {
+  const cells = {
+    A1: { v: null, f: 'SUBTOTAL(9,A2:A3)' }, A2: { v: 5 }, A3: { v: 7 },
+    A4: { v: null, f: 'SUBTOTAL(9,A5:A5)' }, A5: { v: 3 },
+  };
+  const get = (sheet, rr) => {
+    const cell = cells[`A${rr + 1}`];
+    if (!cell) return null;
+    return cell.f ? evalFormula(cell.f, ctx) : cell.v;
+  };
+  const formula = (sheet, rr) => cells[`A${rr + 1}`]?.f ?? null;
+  const ctx = { sheet: 'S', get, formula };
+  assert.equal(evalFormula('SUBTOTAL(9,A1:A5)', ctx), 15);
+  assert.equal(evalFormula('SUBTOTAL(9,A1:A3)', ctx), 12);
+  assert.equal(evalFormula('SUM(A1:A5)', ctx), 30);
+  assert.deepEqual(evalFormula('SUBTOTAL(9,A1:A5)', { sheet: 'S', get }), { error: '셀 값을 읽을 수 없습니다' });
+  assert.match(evalFormula('SUBTOTAL(109,A2:A3)', ctx).error, /SUBTOTAL\(109\)/);
+});
+
+test('recalcWorkbook: SUBTOTAL of a total leaves out the section subtotals inside its range', () => {
+  const spec = {
+    sheets: [sheetOf('내역서', {
+      H1: { f: 'SUBTOTAL(9,H2:H3)' }, H2: 100, H3: 50,
+      H4: { f: 'SUBTOTAL(9,H5:H5)' }, H5: 30,
+      H6: { f: 'SUBTOTAL(9,H1:H5)' },
+      H7: { f: 'ROUND(H6*F7/100,0)' }, F7: 2.23,
+    })],
+  };
+  const { values, errors } = recalcWorkbook(spec);
+  assert.deepEqual(errors, []);
+  assert.deepEqual([...values], [
+    ['내역서!H1', 150], ['내역서!H4', 30], ['내역서!H6', 180], ['내역서!H7', 4],
+  ]);
 });

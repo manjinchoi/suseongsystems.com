@@ -68,7 +68,7 @@ function richQuote() {
     status: 'final', rev: 1,
   };
   q.pricing = {
-    mgmtRate: 2.5, profitRate: 0,
+    mgmtRate: 2.5, profitRate: 0, safetyRate: 3,
     adjust: { mode: 'manual', unit: 100000, manualTotal: 19000000, label: '특별 조정' },
     detailUnit: 1, tailRows: true,
   };
@@ -142,7 +142,7 @@ test('newId gives 12 base36 characters and does not repeat', () => {
 test('sampleSettings is usable, normalised and uses the default unit list', () => {
   const s = sampleSettings();
   assert.deepEqual(s.units, [...UNIT_DEFAULTS]);
-  assert.deepEqual(s.rates, { mgmt: 3, profit: 7 });
+  assert.deepEqual(s.rates, { mgmt: 3, profit: 7, safety: null });
   assert.deepEqual(s.adjust, { mode: 'round', unit: 1000000 });
   assert.equal(s.detailUnit, 1000);
   assert.deepEqual(s.mdRates, [{ name: '기본', price: 300000 }]);
@@ -259,7 +259,7 @@ test('defaultSettings carries the given company facts and no company numbers', (
       tel: COMPANY_PUBLIC.tel,
       fax: '',
     },
-    rates: { mgmt: null, profit: null },
+    rates: { mgmt: null, profit: null, safety: null },
     adjust: null,
     detailUnit: 1000,
     tailRows: false,
@@ -369,7 +369,7 @@ test('normaliseSettings fills every missing key from the defaults', () => {
   assert.deepEqual(partial.settings, {
     ...blank,
     company: { ...blank.company, name: '주식회사 예시기계' },
-    rates: { mgmt: 3, profit: null },
+    rates: { mgmt: 3, profit: null, safety: null },
     defaults: { ...blank.defaults, validity: '30일' },
     thresholds: { ok: 78, floor: null, max: 100 },
   });
@@ -398,7 +398,7 @@ test('normaliseSettings coerces types instead of trusting the file', () => {
   assert.equal(r.ok, true);
   const s = r.settings;
   assert.deepEqual(s.company, { name: '12', ceo: '', address: '', tel: '000-0000-0000', fax: '' });
-  assert.deepEqual(s.rates, { mgmt: null, profit: 7 });
+  assert.deepEqual(s.rates, { mgmt: null, profit: 7, safety: null });
   assert.deepEqual(s.adjust, { mode: 'ceil', unit: 10000, extra: 1 });
   assert.equal(s.detailUnit, 1);
   assert.equal(s.tailRows, true);
@@ -418,15 +418,16 @@ test('normaliseSettings falls back to "not set" for values it cannot use', () =>
     assert.equal(with_({ adjust }).adjust, null, JSON.stringify(adjust));
   }
   for (const rate of [null, '3', NaN, Infinity, true, {}, []]) {
-    assert.deepEqual(with_({ rates: { mgmt: rate, profit: rate } }).rates, { mgmt: null, profit: null });
+    assert.deepEqual(with_({ rates: { mgmt: rate, profit: rate, safety: rate } }).rates, { mgmt: null, profit: null, safety: null });
   }
-  assert.deepEqual(with_({ rates: { mgmt: 0, profit: -2.5 } }).rates, { mgmt: 0, profit: -2.5 });
+  assert.deepEqual(with_({ rates: { mgmt: 0, profit: -2.5 } }).rates, { mgmt: 0, profit: -2.5, safety: null });
   const zeros = with_({
-    rates: { mgmt: -0, profit: -0.0001 },
+    rates: { mgmt: -0, profit: -0.0001, safety: -0 },
     thresholds: { ok: -0, floor: -0, max: 100 },
     mdRates: [{ name: '무상', price: -0 }],
   });
-  assert.deepEqual(zeros.rates, { mgmt: 0, profit: 0 });
+  assert.deepEqual(zeros.rates, { mgmt: 0, profit: 0, safety: 0 });
+  assert.ok(Object.is(zeros.rates.safety, 0));
   assert.deepEqual(zeros.thresholds, { ok: 0, floor: 0, max: 100 });
   assert.deepEqual(zeros.mdRates, [{ name: '무상', price: 0 }]);
   for (const detailUnit of [undefined, 10, '1', 0, null]) assert.equal(with_({ detailUnit }).detailUnit, 1000);
@@ -502,7 +503,8 @@ test('newQuote starts a draft from the settings', () => {
       payment: '세금계산서 발행 후 30일', validity: '30일', date: '2026-12-03',
     },
     pricing: {
-      mgmtRate: 3, profitRate: 7, adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
+      mgmtRate: 3, profitRate: 7, safetyRate: null,
+      adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
       detailUnit: 1000, tailRows: false,
     },
     groups: [],
@@ -520,14 +522,14 @@ test('newQuote starts a draft from the settings', () => {
 
 test('newQuote copies whatever rule the settings hold and shares nothing with them', () => {
   const settings = sampleSettings();
-  settings.rates = { mgmt: 2.5, profit: 0 };
+  settings.rates = { mgmt: 2.5, profit: 0, safety: 3 };
   settings.adjust = { mode: 'floor', unit: 10000 };
   settings.detailUnit = 1;
   settings.tailRows = true;
   settings.defaults.notes = ['▷ 부가가치세 별도'];
   const q = newQuote({ settings, userName: '확정자', now: new Date(2026, 11, 3, 23, 59) });
   assert.deepEqual(q.pricing, {
-    mgmtRate: 2.5, profitRate: 0, adjust: { mode: 'floor', unit: 10000, manualTotal: null, label: '조정' },
+    mgmtRate: 2.5, profitRate: 0, safetyRate: null, adjust: { mode: 'floor', unit: 10000, manualTotal: null, label: '조정' },
     detailUnit: 1, tailRows: true,
   });
   assert.equal(q.header.date, '2026-12-03');
@@ -589,7 +591,7 @@ test('newQuote copes with settings that lack the default wording, and with no us
   assert.deepEqual(q.notes, []);
   assert.equal(q.meta.createdBy, '');
   assert.deepEqual(q.pricing, {
-    mgmtRate: 2.123, profitRate: 7, adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
+    mgmtRate: 2.123, profitRate: 7, safetyRate: null, adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
     detailUnit: 1000, tailRows: false,
   });
   settings.defaults = { notes: 'x', validity: 30 };
@@ -704,7 +706,7 @@ test('constructors and normaliseQuote agree on the shape of a row and a group', 
     customer: '', attention: '', project: '', delivery: '', place: '', payment: '', validity: '', date: '',
   });
   assert.deepEqual(q.pricing, {
-    mgmtRate: 3, profitRate: 7, adjust: { mode: 'none', unit: 1000, manualTotal: null, label: '조정' },
+    mgmtRate: 3, profitRate: 7, safetyRate: null, adjust: { mode: 'none', unit: 1000, manualTotal: null, label: '조정' },
     detailUnit: 1000, tailRows: false,
   });
   const [group] = q.groups;
@@ -776,6 +778,7 @@ test('normaliseQuote fills the fields an older or hand-made file leaves out', ()
   delete raw.groups[0].remark;
   delete raw.pricing.tailRows;
   delete raw.pricing.detailUnit;
+  delete raw.pricing.safetyRate;
   delete raw.pricing.adjust.manualTotal;
   delete raw.pricing.adjust.label;
   delete raw.meta.savedAt;
@@ -878,6 +881,33 @@ test('normaliseQuote rounds rates to three decimals and accepts any finite rate'
   for (const rate of [0, 2.5, 0.125, 100, -1]) {
     assert.equal(q1With((q) => { q.pricing.mgmtRate = rate; }).quote.pricing.mgmtRate, rate);
   }
+});
+
+test('the safety rate is optional: missing or null means no 안전관리비 line, a number is kept to three decimals', () => {
+  assert.equal(normaliseQuote(sampleQuote()).quote.pricing.safetyRate, null);
+  assert.equal(q1With((q) => { delete q.pricing.safetyRate; }).quote.pricing.safetyRate, null);
+  assert.equal(q1With((q) => { q.pricing.safetyRate = 3.14159; }).quote.pricing.safetyRate, 3.142);
+  assert.ok(Object.is(q1With((q) => { q.pricing.safetyRate = -0; }).quote.pricing.safetyRate, 0));
+  assert.deepEqual(Object.keys(q1With((q) => { q.pricing.safetyRate = 3; }).quote.pricing),
+    ['mgmtRate', 'profitRate', 'safetyRate', 'adjust', 'detailUnit', 'tailRows']);
+  for (const bad of ['3', NaN, Infinity, true, {}, []]) {
+    assertInvalid(q1With((q) => { q.pricing.safetyRate = bad; }), 'pricing.safetyRate', /안전관리비/);
+  }
+  const snap = q1With((q) => {
+    q.revisions = [{ rev: 0, finalizedAt: 'x', finalizedBy: 'x', reason: '', total: 1,
+      snapshot: { header: q.header, pricing: { ...q.pricing, safetyRate: 2.5 }, groups: [], notes: [] } }];
+  });
+  assert.equal(snap.quote.revisions[0].snapshot.pricing.safetyRate, 2.5);
+});
+
+test('normaliseSettings reads the optional safety rate; the first-run setup does not ask for it', () => {
+  const read = (safety) => normaliseSettings({ ...json(sampleSettings()), rates: { mgmt: 3, profit: 7, safety } })
+    .settings.rates.safety;
+  assert.equal(read(3), 3);
+  assert.equal(read(2.0004), 2);
+  assert.equal(read(undefined), null);
+  for (const bad of ['3', NaN, Infinity, true, {}, []]) assert.equal(read(bad), null);
+  assert.deepEqual(settingsProblems({ ...sampleSettings(), rates: { mgmt: 3, profit: 7 } }), []);
 });
 
 test('normaliseQuote accepts negative and zero quantities and prices (the checks report them)', () => {

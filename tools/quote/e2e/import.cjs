@@ -2,8 +2,11 @@
 // .xls name chosen at once; the result per file (그대로 일치 / 차이 있음 / 읽지 못함 with the reason), the comparison
 // of a file with typed-over totals, the lines that are not rows (kept as notes or dropped), the acknowledgement a
 // differing file needs before it can be ticked, choosing more files (the same name replaces the earlier entry, a
-// saved one stays), saving (one work file each, status 가져옴), the list, the read-only imported quote and the item
-// picker that finds an imported row. Every company, customer, name and price here is invented.
+// saved one stays), saving (one work file each, status 가져옴), a quotation of the Cowork skill (read as such, its
+// 1SET blocks as rows), one on its other form (a detail sheet in 천원, its sections as groups) and one on its
+// standard form of 2026-12 (unit lines opened into their 1 SET rows, rates in their own column), the list, the
+// read-only imported quote and the item picker that finds an imported row.
+// Every company, customer, name and price here is invented.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -29,6 +32,15 @@ const TYPED_TOTAL_ISSUE = '合計金額이 수식 없이 숫자로 적혀 있어
 const NOTE_KEPT = '※ 기존 컨베이어 철거·반출은 귀사 범위';
 const NOTE_DROPPED = '(모터는 기존품 재사용)';
 const IMPORTED_BANNER = '가져온 견적입니다. 고치려면 복사해서 새 견적으로 만드세요.';
+const COWORK = 'cowork-nocache.xlsx';
+const COWORK_FORM = '코워크 견적 (1SET 내역을 행으로 펼침)';
+const COWORK_NOTES = ['가이드 롤러 교체 / 롤러 φ60 — 3SET (1SET 300,000원)', '시험 브래킷 추가 — 2SET (1SET 93,000원)'];
+const COWORK_FLAT = 'cowork-flat.xlsx';
+const COWORK_FLAT_FORM = '코워크 견적 (내역서 구분을 그룹으로)';
+const COWORK_FLAT_GROUPS = ['기구 설계', '제작 · 조립', '운송'];
+const COWORK_STD = 'cowork-std-nocache.xlsx';
+const COWORK_STD_NOTE = '컨베이어 프레임 / L2,000 × W500 — 2SET (1SET 880,000원)';
+const COWORK_STD_GROUPS = ['설계', '제작·구매 (기구)', '현장 설치·시운전'];
 
 (async () => {
   const { sampleSettings } = await mod('tools/quote/tests/helpers.js');
@@ -248,6 +260,70 @@ const IMPORTED_BANNER = '가져온 견적입니다. 고치려면 복사해서 �
   t.check('… it stays saved', await seen(line('legacy-normal.xlsx').locator('.imp-file__saved')));
   t.equal('… nothing is chosen', await textOf(saveButton), '선택한 0건 저장');
   await clearToasts();
+
+  // ---- 7b. a quotation of the Cowork skill: its 1SET blocks become rows -------------------------------------------
+  await choose('파일 더 고르기', [fixture(COWORK)]);
+  t.check('a Cowork quotation: 그대로 일치', await until(async () => (await statusOf(COWORK)) === '그대로 일치'));
+  t.equal('… its total in won', await textOf(line(COWORK).locator('.imp-file__total')), '3,550,000');
+  await toggle(COWORK).click();
+  const coworkDetail = await detail(COWORK);
+  t.check('… its detail', await seen(coworkDetail));
+  const coworkFact = (label) => coworkDetail.locator('.imp-facts > div')
+    .filter({ has: page.locator('dt', { hasText: label }) }).locator('dd');
+  t.equal('… read as a Cowork quotation', await textOf(coworkFact('양식')), COWORK_FORM);
+  t.equal('… with its 안전관리비', await textOf(coworkFact('안전관리비')), '3%');
+  t.equal('… and its total cut to 10,000 won', await textOf(coworkFact('合計金額 조정')), '만원 절사');
+  t.equal('… a line priced from a block is a note above its cost elements',
+    (await textsOf(coworkDetail.locator('.imp-rows tr.is-note'))).join(' | '), COWORK_NOTES.join(' | '));
+  t.check('… and a cost element is a row', await seen(coworkDetail.locator('.imp-rows tr').filter({ hasText: '베어링 6204' })));
+  t.equal('… nothing read with doubt', await coworkDetail.locator('.imp-issues').count(), 0);
+  await coworkDetail.locator('.imp-facts').scrollIntoViewIfNeeded();
+  await snap('import-cowork');
+  await toggle(COWORK).click();
+  await tick(COWORK).uncheck();
+  t.equal('… and left out of saving here', await textOf(saveButton), '선택한 0건 저장');
+
+  // ---- 7c. a Cowork quotation on its other form: a detail sheet in 천원 whose sections become groups ---------------
+  await choose('파일 더 고르기', [fixture(COWORK_FLAT)]);
+  t.check('a flat Cowork quotation: 그대로 일치', await until(async () => (await statusOf(COWORK_FLAT)) === '그대로 일치'));
+  t.equal('… its total in won', await textOf(line(COWORK_FLAT).locator('.imp-file__total')), '5,600,000');
+  await toggle(COWORK_FLAT).click();
+  const flatDetail = await detail(COWORK_FLAT);
+  t.check('… its detail', await seen(flatDetail));
+  const flatFact = (label) => flatDetail.locator('.imp-facts > div')
+    .filter({ has: page.locator('dt', { hasText: label }) }).locator('dd');
+  t.equal('… read as a Cowork quotation on its other form', await textOf(flatFact('양식')), COWORK_FLAT_FORM);
+  t.equal('… with its 안전관리비', await textOf(flatFact('안전관리비')), '1.5%');
+  t.equal('… and its total rounded to 100,000 won', await textOf(flatFact('合計金額 조정')), '십만원 반올림');
+  t.equal('… each section a group', (await textsOf(flatDetail.locator('.imp-rows tr.is-group td:nth-child(2)'))).join(' | '),
+    COWORK_FLAT_GROUPS.join(' | '));
+  t.check('… its prices in 천원', await seen(flatDetail.locator('.imp-sec__unit', { hasText: '(단가·금액: 천원)' })));
+  t.check('… a line of people and days is a row', await seen(flatDetail.locator('.imp-rows tr').filter({ hasText: '현장 설치 · 시운전' })));
+  t.equal('… nothing read with doubt', await flatDetail.locator('.imp-issues').count(), 0);
+  await toggle(COWORK_FLAT).click();
+  await tick(COWORK_FLAT).uncheck();
+  t.equal('… and left out of saving here', await textOf(saveButton), '선택한 0건 저장');
+
+  // ---- 7d. the standard form of 2026-12: unit lines open into their 1 SET rows, the rates in their own column ------
+  await choose('파일 더 고르기', [fixture(COWORK_STD)]);
+  t.check('a Cowork quotation on the 2026-12 form: 차이 있음 (mark-ups the file rounds to 천원)',
+    await until(async () => (await statusOf(COWORK_STD)) === '차이 있음'));
+  t.equal('… its total in won', await textOf(line(COWORK_STD).locator('.imp-file__total')), '7,700,000');
+  await toggle(COWORK_STD).click();
+  const stdDetail = await detail(COWORK_STD);
+  t.check('… its detail', await seen(stdDetail));
+  const stdFact = (label) => stdDetail.locator('.imp-facts > div')
+    .filter({ has: page.locator('dt', { hasText: label }) }).locator('dd');
+  t.equal('… read as the flat form', await textOf(stdFact('양식')), COWORK_FLAT_FORM);
+  t.equal('… its 안전관리비 from the rate column', await textOf(stdFact('안전관리비')), '2.23%');
+  t.equal('… each section a group', (await textsOf(stdDetail.locator('.imp-rows tr.is-group td:nth-child(2)'))).join(' | '),
+    COWORK_STD_GROUPS.join(' | '));
+  t.equal('… a unit line is a note above its 1 SET rows',
+    (await textsOf(stdDetail.locator('.imp-rows tr.is-note'))).join(' | '), COWORK_STD_NOTE);
+  t.check('… and a 1 SET row is a row', await seen(stdDetail.locator('.imp-rows tr').filter({ hasText: '레벨 풋' })));
+  t.equal('… only the rounding of the file is reported', (await textsOf(stdDetail.locator('.imp-issues li'))).length, 2);
+  await toggle(COWORK_STD).click();
+  t.check('… and it is not ticked before its differences are acknowledged', !(await tick(COWORK_STD).isChecked()));
 
   // ---- 8. the list, an imported quote, the item picker ------------------------------------------------------------
   await footer.getByRole('button', { name: '닫기', exact: true }).click();

@@ -1,5 +1,5 @@
-// The tab "기본정보": the eight header fields of the cover, the two mark-up rates, the unit of the detail sheet,
-// the tail lines switch and the 特記事項 lines. Every input is disabled while the quote cannot be changed.
+// The tab "기본정보": the eight header fields of the cover, the mark-up rates (안전관리비 optional), the unit of the
+// detail sheet, the tail lines switch and the 特記事項 lines. Every input is disabled while the quote cannot be changed.
 import { html, useEffect, useRef, useState } from '../vendor/ui.js';
 import { store, useStore } from './state.js';
 import { edit } from './actions.js';
@@ -27,10 +27,18 @@ function HeaderField({ field, value, disabled }) {
     <//>`;
 }
 
-/** A mark-up rate in percent: 0 to 100 with up to three decimals; a refused text shows why at the field. */
-function RateField({ label, id, rate, patchKey, disabled }) {
+/**
+ * A mark-up rate in percent: 0 to 100 with up to three decimals; a refused text shows why at the field. An
+ * `optional` rate may be left empty: that stores null (the quote has no such line).
+ */
+function RateField({ label, id, rate, patchKey, disabled, optional = false, hint = '' }) {
   const [error, setError] = useState('');
   const commit = (text) => {
+    if (optional && text.trim() === '') {
+      setError('');
+      edit({ type: 'setPricing', patch: { [patchKey]: null } });
+      return;
+    }
     const parsed = parseDecimal(text, 3);
     if (!parsed.ok || parsed.milli < 0 || parsed.milli > RATE_MAX_MILLI) {
       setError(RATE_ERROR);
@@ -40,7 +48,7 @@ function RateField({ label, id, rate, patchKey, disabled }) {
     edit({ type: 'setPricing', patch: { [patchKey]: parsed.milli / 1000 } });
   };
   return html`
-    <${Field} label=${label} error=${error}>
+    <${Field} label=${label} error=${error} hint=${hint}>
       <${NumberInput} id=${id} value=${typeof rate === 'number' ? String(rate) : ''} disabled=${disabled}
         onCommit=${commit} />
     <//>`;
@@ -100,7 +108,9 @@ function NotesEditor({ notes, disabled, focusLine, onFocused, requestFocus }) {
  * @returns {any}
  */
 export function HeaderTab() {
-  const v = useStore((s) => ({ quote: s.open ? s.open.quote : null, focus: s.focus }));
+  const v = useStore((s) => ({
+    quote: s.open ? s.open.quote : null, focus: s.focus, safetyDefault: s.settings?.rates?.safety ?? null,
+  }));
   const [focusLine, setFocusLine] = useState(null);
 
   // A check pointed at a field of this tab.
@@ -123,6 +133,8 @@ export function HeaderTab() {
   const { quote } = v;
   const disabled = !canEdit(quote);
   const { pricing } = quote;
+  const safetyHint = `비워 두면 안전관리비 줄이 없습니다.${
+    typeof v.safetyDefault === 'number' ? ` 설정 기본값 ${v.safetyDefault}%` : ''}`;
   return html`
     <div class="ed-tab-body ed-header">
       <section class="ed-section" aria-labelledby="ed-header-title">
@@ -139,6 +151,8 @@ export function HeaderTab() {
             disabled=${disabled} />
           <${RateField} label="기업이윤 (%)" id="ed-h-profitRate" rate=${pricing.profitRate} patchKey="profitRate"
             disabled=${disabled} />
+          <${RateField} label="안전관리비 (%)" id="ed-h-safetyRate" rate=${pricing.safetyRate} patchKey="safetyRate"
+            disabled=${disabled} optional hint=${safetyHint} />
           <${Field} label="내역서 단위">
             <${Select} value=${pricing.detailUnit} options=${DETAIL_UNIT_OPTIONS} disabled=${disabled}
               onChange=${(unit) => edit({ type: 'setPricing', patch: { detailUnit: unit } })} />

@@ -104,6 +104,7 @@ export const LABEL = deepFreeze({
     remark: '備     考',
     remarkEn: 'REMARK',
     lumpUnit: '식',
+    safety: '안전관리비',
     mgmt: '관리비',
     profit: '기업이윤',
     percent: '%',
@@ -127,6 +128,7 @@ export const LABEL = deepFreeze({
     remark: '비  고',
     subtotalTail: '. 소계', // '1. 소계'
     total: '총 소  계',
+    safety: '안전관리비', // '안전관리비 (3%)'
     mgmt: '관리비', // '관리비 (3%)'
     profit: '기업이윤', // '기업이윤 (7%)'
     adjust: '조정',

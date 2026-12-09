@@ -218,6 +218,7 @@ function pricingChanges(before, after) {
   const add = (label, old, now) => {
     if (old !== now) changes.push({ kind: 'pricing', label, before: old, after: now, deltaWon: 0 });
   };
+  add('안전관리비 요율', rateText(before?.safetyRate), rateText(after?.safetyRate));
   add('관리비 요율', rateText(before?.mgmtRate), rateText(after?.mgmtRate));
   add('기업이윤 요율', rateText(before?.profitRate), rateText(after?.profitRate));
   add('합계 조정', adjustText(before?.adjust), adjustText(after?.adjust));

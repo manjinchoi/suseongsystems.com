@@ -233,6 +233,7 @@ function setPricing(quote, { patch }) {
   for (const key of Object.keys(patch)) {
     const value = patch[key];
     if (key === 'mgmtRate' || key === 'profitRate') next[key] = rateOf(value, `pricing.${key}`);
+    else if (key === 'safetyRate') next.safetyRate = value === null ? null : rateOf(value, 'pricing.safetyRate');
     else if (key === 'detailUnit') next.detailUnit = choice(value, DETAIL_UNITS, 'pricing.detailUnit');
     else if (key === 'tailRows') next.tailRows = bool(value, 'pricing.tailRows');
     else if (key === 'adjust') next.adjust = adjustWith(quote.pricing.adjust, value);

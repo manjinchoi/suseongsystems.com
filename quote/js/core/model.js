@@ -36,6 +36,7 @@ import { LABELS, HEADER_FIELDS, COST_PART_KEYS } from './labels.js';
  * @typedef {object} Pricing
  * @property {number} mgmtRate    percent, at most three decimals
  * @property {number} profitRate  percent, at most three decimals
+ * @property {number|null} safetyRate  안전관리비 in percent of the direct cost (three decimals); null = no such line
  * @property {{mode: 'round'|'floor'|'ceil'|'none'|'manual', unit: 1000|10000|100000|1000000,
  *   manualTotal: number|null, label: string}} adjust  label = cover text of the manual adjust row
  * @property {1000|1} detailUnit  unit of the detail sheet: 천원 or 원
@@ -94,7 +95,8 @@ import { LABELS, HEADER_FIELDS, COST_PART_KEYS } from './labels.js';
  * @property {'ss-quote-settings'} format
  * @property {1} version
  * @property {{name: string, ceo: string, address: string, tel: string, fax: string}} company
- * @property {{mgmt: number|null, profit: number|null}} rates  percent; null = not set yet
+ * @property {{mgmt: number|null, profit: number|null, safety: number|null}} rates  percent; null = not set yet.
+ *   safety is optional: the rate offered when a quote switches 안전관리비 on (a new quote starts without it)
  * @property {{mode: 'round'|'floor'|'ceil'|'none', unit: 1000|10000|100000|1000000}|null} adjust
  * @property {1000|1} detailUnit
  * @property {boolean} tailRows
@@ -141,7 +143,7 @@ const DEFAULT_INTERNAL_TERMS = ['원가', '마진', '이익률', '네고', '하�
 const QUOTE_KEYS = ['format', 'version', 'id', 'meta', 'header', 'pricing', 'groups', 'notes', 'risks', 'acks',
   'manualChecks', 'revisions', 'importInfo'];
 const META_KEYS = ['createdAt', 'createdBy', 'savedAt', 'savedBy', 'status', 'rev'];
-const PRICING_KEYS = ['mgmtRate', 'profitRate', 'adjust', 'detailUnit', 'tailRows'];
+const PRICING_KEYS = ['mgmtRate', 'profitRate', 'safetyRate', 'adjust', 'detailUnit', 'tailRows'];
 const ADJUST_KEYS = ['mode', 'unit', 'manualTotal', 'label'];
 const GROUP_KEYS = ['id', 'name', 'spec', 'remark', 'lump', 'rows'];
 const ITEM_ROW_KEYS = ['id', 'kind', 'name', 'spec', 'qtyMilli', 'unit', 'price', 'remark', 'basis', 'source',
@@ -162,7 +164,7 @@ const COMPARISON_KEYS = ['label', 'fileWon', 'calcWon', 'equal'];
 const SETTINGS_KEYS = ['format', 'version', 'company', 'rates', 'adjust', 'detailUnit', 'tailRows', 'defaults',
   'mdRates', 'units', 'thresholds', 'internalTerms', 'partnerNames', 'approver'];
 const COMPANY_KEYS = ['name', 'ceo', 'address', 'tel', 'fax'];
-const RATE_KEYS = ['mgmt', 'profit'];
+const RATE_KEYS = ['mgmt', 'profit', 'safety'];
 const SETTINGS_ADJUST_KEYS = ['mode', 'unit'];
 const DEFAULT_TEXT_KEYS = ['validity', 'payment', 'delivery', 'place'];
 const THRESHOLD_KEYS = ['ok', 'floor', 'max'];
@@ -291,7 +293,7 @@ export function defaultSettings(companyPublic) {
     format: SETTINGS_FORMAT,
     version: SETTINGS_VERSION,
     company: Object.fromEntries(COMPANY_KEYS.map((key) => [key, looseText(company[key])])),
-    rates: { mgmt: null, profit: null },
+    rates: { mgmt: null, profit: null, safety: null },
     adjust: null,
     detailUnit: DEFAULT_DETAIL_UNIT,
     tailRows: false,
@@ -374,7 +376,7 @@ function readSettings(obj) {
       ...Object.fromEntries(COMPANY_KEYS.map((key) => [key, looseText(company[key])])),
       ...extras(company, COMPANY_KEYS),
     },
-    rates: { mgmt: rate(rates.mgmt), profit: rate(rates.profit), ...extras(rates, RATE_KEYS) },
+    rates: { mgmt: rate(rates.mgmt), profit: rate(rates.profit), safety: rate(rates.safety), ...extras(rates, RATE_KEYS) },
     adjust: isUsableAdjust(obj.adjust)
       ? { mode: obj.adjust.mode, unit: obj.adjust.unit, ...extras(obj.adjust, SETTINGS_ADJUST_KEYS) }
       : null,
@@ -469,6 +471,7 @@ export function newQuote({ settings, userName, now = new Date() }) {
     pricing: {
       mgmtRate: roundRate(rates.mgmt),
       profitRate: roundRate(rates.profit),
+      safetyRate: null,
       adjust: { mode: adjust.mode, unit: adjust.unit, manualTotal: null, label: DEFAULT_ADJUST_LABEL },
       detailUnit: DETAIL_UNITS.includes(settings.detailUnit) ? settings.detailUnit : DEFAULT_DETAIL_UNIT,
       tailRows: settings.tailRows === true,
@@ -656,10 +659,14 @@ function readPricing(value, ko, path) {
   const adjustPath = `${path}.adjust`;
   const mgmtRate = readRate(pricing.mgmtRate, sub(ko, '관리비 요율'), `${path}.mgmtRate`);
   const profitRate = readRate(pricing.profitRate, sub(ko, '기업이윤 요율'), `${path}.profitRate`);
+  const safetyRate = pricing.safetyRate === null || pricing.safetyRate === undefined
+    ? null
+    : readRate(pricing.safetyRate, sub(ko, '안전관리비 요율'), `${path}.safetyRate`);
   const adjust = readRecord(pricing.adjust, sub(ko, '합계 조정'), adjustPath) ?? refuse(sub(ko, '합계 조정'), adjustPath);
   return {
     mgmtRate,
     profitRate,
+    safetyRate,
     adjust: {
       mode: readChoice(adjust.mode, ADJUST_MODES, undefined, sub(ko, '합계 조정 방식'), `${adjustPath}.mode`),
       unit: readChoice(adjust.unit, ADJUST_UNITS, undefined, sub(ko, '합계 조정 단위'), `${adjustPath}.unit`),

@@ -41,6 +41,7 @@ const ERROR_LABELS = {
   'company.name': '회사 이름',
   mgmt: '관리비 요율',
   profit: '기업이윤 요율',
+  safety: '안전관리비 기본 요율',
   adjustMode: '조정 방식',
   adjustUnit: '조정 단위',
   mdRates: 'M/D 단가',
@@ -98,6 +99,7 @@ export function formFromSettings(settings, userName = '') {
     },
     mgmt: pctText(s.rates.mgmt),
     profit: pctText(s.rates.profit),
+    safety: pctText(s.rates.safety),
     adjustMode: s.adjust ? s.adjust.mode : '',
     adjustUnit: s.adjust ? s.adjust.unit : '',
     detailUnit: s.detailUnit === 1 ? 1 : 1000,
@@ -148,8 +150,8 @@ function moneyProblem(text) {
 
 /**
  * What is wrong with the form, by field: 'company.name', 'mgmt', 'profit', 'adjustMode', 'adjustUnit', 'mdRates',
- * 'md.<row key>.name', 'md.<row key>.price', 'approver' and, with `full` (the settings dialog), 'okPct' and
- * 'floorPct'. Messages are Korean.
+ * 'md.<row key>.name', 'md.<row key>.price', 'approver' and, with `full` (the settings dialog), 'safety', 'okPct'
+ * and 'floorPct'. Messages are Korean.
  * @param {object} form
  * @param {{full?: boolean}} [options]
  * @returns {Object<string, string>}
@@ -176,6 +178,7 @@ export function formErrors(form, { full = false } = {}) {
   }
   if (form.approver.trim() === '') add('approver', '확정자 이름을 입력하세요');
   if (full) {
+    add('safety', optionalPctProblem(form.safety));
     add('okPct', optionalPctProblem(form.okPct));
     add('floorPct', optionalPctProblem(form.floorPct));
     if (!errors.okPct && !errors.floorPct && form.okPct.trim() !== '' && form.floorPct.trim() !== ''
@@ -193,7 +196,7 @@ export function formErrors(form, { full = false } = {}) {
  */
 function stepOfError(key) {
   if (key.startsWith('company.')) return 'company';
-  if (['mgmt', 'profit', 'adjustMode', 'adjustUnit'].includes(key)) return 'rates';
+  if (['mgmt', 'profit', 'safety', 'adjustMode', 'adjustUnit'].includes(key)) return 'rates';
   if (key === 'mdRates' || key.startsWith('md.')) return 'md';
   if (key === 'approver') return 'approver';
   return 'other';
@@ -232,7 +235,7 @@ export function settingsFromForm(form, base) {
     tel: text(form.company.tel),
     fax: text(form.company.fax),
   };
-  out.rates = { ...out.rates, mgmt: pctValue(form.mgmt), profit: pctValue(form.profit) };
+  out.rates = { ...out.rates, mgmt: pctValue(form.mgmt), profit: pctValue(form.profit), safety: pctValue(form.safety) };
   if (ADJUST_MODES.includes(form.adjustMode)) {
     // "조정 없음" rounds nothing; the unit it keeps only fills the place in the file.
     const unit = ADJUST_UNITS.includes(form.adjustUnit) ? form.adjustUnit : out.adjust?.unit;
@@ -310,7 +313,8 @@ function adjustSentence(form) {
 }
 
 /**
- * 요율·조정: 관리비 %, 기업이윤 %, adjust mode and unit, detail unit; with `full` also the tail rows switch.
+ * 요율·조정: 관리비 %, 기업이윤 %, adjust mode and unit, detail unit; with `full` also the default 안전관리비 % and
+ * the tail rows switch.
  * @param {object} props
  * @returns {any}
  */
@@ -328,6 +332,12 @@ export function RateFields({ form, update, err, disabled = false, full = false }
       <${Field} label="기업이윤 (%)" required error=${err('profit')} hint="소수점 아래 셋째 자리까지">
         <${NumberInput} value=${form.profit} onInput=${(text) => update({ profit: text })} onCommit=${tidy('profit')} disabled=${disabled} />
       <//>
+      ${full && html`
+        <${Field} label="안전관리비 기본 (%)" error=${err('safety')}
+          hint="견적에서 안전관리비를 넣을 때 보여 주는 값입니다. 새 견적에는 들어가지 않습니다. 비워 두어도 됩니다.">
+          <${NumberInput} value=${form.safety} onInput=${(text) => update({ safety: text })} onCommit=${tidy('safety')}
+            disabled=${disabled} />
+        <//>`}
       <${Field} label="조정 방식" required error=${err('adjustMode')}>
         <${Select} value=${form.adjustMode} options=${MODE_OPTIONS} onChange=${(value) => update({ adjustMode: value })} disabled=${disabled} />
       <//>

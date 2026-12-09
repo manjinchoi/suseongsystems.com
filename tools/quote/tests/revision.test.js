@@ -198,6 +198,21 @@ test('diffSnapshot: header, group texts, pricing and notes', () => {
   ]);
 });
 
+test('diffSnapshot: 안전관리비 switched on, changed and off; a snapshot from before the field counts as off', () => {
+  const q = draft1();
+  q.pricing.safetyRate = 3;
+  assert.deepEqual(diffOf(q).changes, [
+    { kind: 'pricing', label: '안전관리비 요율', before: '(없음)', after: '3%', deltaWon: 0 },
+  ]);
+  const old = structuredClone(lastFinal(q).snapshot);
+  delete old.pricing.safetyRate;
+  assert.deepEqual(diffSnapshot(old, { ...q, pricing: { ...q.pricing, safetyRate: null } }).changes, []);
+  assert.deepEqual(diffSnapshot({ ...old, pricing: { ...old.pricing, safetyRate: 3 } }, { ...q, pricing: {
+    ...q.pricing, safetyRate: 2.5 } }).changes, [
+    { kind: 'pricing', label: '안전관리비 요율', before: '3%', after: '2.5%', deltaWon: 0 },
+  ]);
+});
+
 test('diffSnapshot: a manual total and its label; arguments are not changed; a snapshot is required', () => {
   const q = draft1();
   q.pricing.adjust = { ...q.pricing.adjust, mode: 'manual', manualTotal: 19500000, label: '특별 할인' };

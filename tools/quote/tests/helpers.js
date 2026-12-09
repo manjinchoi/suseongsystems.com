@@ -18,7 +18,7 @@ export function sampleSettings() {
     format: SETTINGS_FORMAT,
     version: 1,
     company: { name: '주식회사 예시기계', ceo: '홍길동', address: '가상시 예시구 시험로 1', tel: '000-0000-0000', fax: '' },
-    rates: { mgmt: 3, profit: 7 },
+    rates: { mgmt: 3, profit: 7, safety: null },
     adjust: { mode: 'round', unit: 1000000 },
     detailUnit: 1000,
     tailRows: false,
@@ -71,6 +71,7 @@ export function sampleQuote() {
     pricing: {
       mgmtRate: 3,
       profitRate: 7,
+      safetyRate: null,
       adjust: { mode: 'round', unit: 1000000, manualTotal: null, label: '조정' },
       detailUnit: 1000,
       tailRows: false,
