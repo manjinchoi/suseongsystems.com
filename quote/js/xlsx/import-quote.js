@@ -11,11 +11,16 @@
 // cover, 1SET blocks of cost elements on the detail sheet (rows SUB TOTAL and TOTAL). They are recognised by those
 // blocks (or, without any, by an empty detail table under the row of the direct cost the skill puts below its lines)
 // and turned into groups by import-cowork.js; header, rates, the adjustment and the comparisons are read as above.
+//
+// The skill also writes another layout: a cover sheet named 견적서 and a flat detail sheet in 천원 whose sections
+// ('A. 기구 설계', 'Ⅰ. 기본 설계') carry their subtotals and whose last rows are the direct cost, the mark-ups (rates
+// in the labels), the sum and the proposal. It is recognised by those sections and the row of the direct cost; its
+// groups, rates and totals come from the detail sheet (import-flat.js), the header and the notes from the cover.
 import { rawCell } from './read.js';
 import { cellRef } from '../sheet/spec.js';
 import { evalFormula } from '../sheet/formula-eval.js';
 import { LABEL } from '../sheet/form.js';
-import { fromDateSerial, isIsoDate, mulDivRound } from '../core/num.js';
+import { formatInt, fromDateSerial, isIsoDate, mulDivRound, roundToUnit } from '../core/num.js';
 import {
   FORMAT, VERSION, newId, newGroup, newItemRow, newMdRow, newNoteRow, normaliseQuote, normaliseText,
 } from '../core/model.js';
@@ -23,6 +28,7 @@ import { computeTotals } from '../core/calc.js';
 import { splitSpecUnit } from '../core/paste.js';
 import { LABELS, unitsOf } from '../core/labels.js';
 import { coworkBlocks, coworkGroups, isDirectLine } from './import-cowork.js';
+import { flatGroups, flatSections } from './import-flat.js';
 
 /** The program this program names in the workbooks it writes (XLSX_APPLICATION of write.js; a test keeps both equal). */
 const OUR_APPLICATION = '수성시스템스 견적 프로그램';
@@ -64,7 +70,9 @@ const HEADER_LABELS = Object.freeze({
   payment: [{ text: label(C.payment) }, { text: '代金指拂防法' }, { text: LABELS.header.payment, strict: true }],
   validity: [{ text: label(C.validity) }, { text: LABELS.header.validity, strict: true }],
 });
-const DATE_LABELS = Object.freeze([{ text: label(C.era) }, { text: LABELS.header.date, strict: true }]);
+const DATE_LABELS = Object.freeze([
+  { text: label(C.era) }, { text: '見積日字' }, { text: LABELS.header.date, strict: true },
+]);
 const CUSTOMER_MARKS = Object.freeze([squash(C.customerTail), '귀중']);
 const TITLE_KEYS = Object.freeze([squash(C.title), '견적서']);
 const COVER_COLUMNS = Object.freeze({
@@ -86,21 +94,37 @@ const SAFETY_KEY = /^(산업안전보건|안전)관리비(?:[^가-힣].*)?$/s;
 const NOTES_KEYS = Object.freeze([squash(C.notes), '특기사항']);
 const REVISION_KEYS = Object.freeze([squash(C.revisions), '개정이력']);
 
-// Labels of the detail sheet.
+// Labels of the detail sheet. A label may name two things ('품목 / 작업항목', '규격 / 내용'): any of its parts counts.
+const partsOf = (key) => key.split(/[/·・]/).filter((part) => part !== '');
 const DETAIL_COLUMNS = Object.freeze({
-  no: (key) => key.toUpperCase() === squash(D.no) || key === '번호' || key === '순번',
-  name: (key) => key === squash(D.name) || key === '품목' || key === '품목명',
-  spec: (key) => key === squash(D.spec) || key === '규격',
+  no: (key) => [squash(D.no), `${squash(D.no)}.`].includes(key.toUpperCase()) || key === '번호' || key === '순번',
+  name: (key) => partsOf(key).some((part) => [squash(D.name), '품목', '품목명'].includes(part)),
+  spec: (key) => partsOf(key).some((part) => [squash(D.spec), '규격'].includes(part)),
   qty: (key) => key === squash(D.qty),
   price: (key) => key.startsWith('단가'),
   amount: (key) => key.startsWith('금액'),
   remark: (key) => key === squash(D.remark),
+  unit: (key) => key === '단위',
 });
 const GROUP_HEADER = /^(\d+)\.(?!\d)\s*(.*)$/s;
 const SUBTOTAL_ROW = /^(\d+)\.\s*소\s*계$/;
 const TOTAL_ROW_KEY = squash(D.total);
 const GRAND_KEY = squash(D.grand).toUpperCase();
 const TAIL_ROW = new RegExp(`^(${[D.safety, D.mgmt, D.profit, D.adjust, D.sum].map(squash).join('|')})`);
+
+// The cover of the flat layout: table headers in two languages in one cell ('品 目 / ITEM', '單 價 / PRICE (천원)'),
+// found by what they contain (單價 before 單位: 'UNIT PRICE' is a price); its lines end at the first summing row.
+const FLAT_COVER_COLUMNS = Object.freeze([
+  ['no', (key) => [squash(C.no), `${squash(C.no)}.`, '번호'].includes(key)],
+  ['name', (key) => ['品目', 'ITEM', '품목', '품명'].some((word) => key.includes(word))],
+  ['spec', (key) => ['規格', 'DESCRIPTION', '규격', '사양'].some((word) => key.includes(word))],
+  ['qty', (key) => ['數量', "Q'TY", 'QTY', '수량'].some((word) => key.includes(word))],
+  ['price', (key) => ['單價', 'PRICE', '단가'].some((word) => key.includes(word))],
+  ['unit', (key) => ['單位', 'UNIT', '단위'].some((word) => key.includes(word))],
+  ['amount', (key) => ['金額', 'AMOUNT', '금액'].some((word) => key.includes(word))],
+  ['remark', (key) => ['備考', 'REMARK', '비고'].some((word) => key.includes(word))],
+]);
+const FLAT_COVER_END = /^(直接費|직접비|小計|소계|合計|합계|安全管理費|안전관리비|管理費|관리비|企業利潤|기업이윤|特記事項|특기사항)/;
 
 const MSG = Object.freeze({
   formula: (where) => `수식을 계산하지 못했습니다 (${where})`,
@@ -122,6 +146,7 @@ const MSG = Object.freeze({
   typedTotal: '合計金額이 수식 없이 숫자로 적혀 있어 직접 입력한 합계로 들여왔습니다',
   unknownTotal: '合計金額 수식을 읽을 수 없어 직접 입력한 합계로 들여왔습니다',
   noTotalAmount: '갑지 合計金額 칸에서 금액을 읽지 못해 조정 없이 들여왔습니다',
+  markupRounded: (name, won) => `${name}: 파일이 천원 단위로 반올림해 프로그램 계산과 ${formatInt(won)}원 다릅니다`,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -748,23 +773,117 @@ function readCover(book, sheet, totalHit, issues) {
 
 /**
  * The adjustment rule a 合計金額 formula stands for: rounding (TRUNC cuts like ROUNDDOWN: the total is never
- * negative), none (a plain reference) or null (anything else).
+ * negative), none (a plain reference) or null (anything else). `scale` is won per unit of the formula's values
+ * (1000 for a total in 천원, so that ROUND(x,-2) rounds to 100,000 won).
  */
-function adjustOfFormula(formula) {
+function adjustOfFormula(formula, scale = 1) {
   if (typeof formula !== 'string') return null;
   const f = formula.replace(/\s+/g, '').replace(/^=/, '');
   const fn = /^(ROUND|ROUNDDOWN|ROUNDUP|TRUNC)\((.+),(-?\d+)\)$/i.exec(f);
   if (fn) {
-    const digits = -Number(fn[3]);
-    if (!Number.isInteger(digits) || digits < 3 || digits > 6) return null;
+    const unit = scale * 10 ** -Number(fn[3]);
+    if (!ADJUST_UNITS.includes(unit)) return null;
     const mode = { ROUND: 'round', ROUNDDOWN: 'floor', ROUNDUP: 'ceil', TRUNC: 'floor' }[fn[1].toUpperCase()];
-    return { mode, unit: 10 ** digits };
+    return { mode, unit };
   }
   const ref = String.raw`(?:(?:'[^']+'|[^!'()]+)!)?\$?[A-Z]{1,3}\$?\d+`;
   if (new RegExp(`^${ref}$`, 'i').test(f) || new RegExp(`^SUM\\(${ref}\\)$`, 'i').test(f)) {
     return { mode: 'none' };
   }
   return null;
+}
+
+/** The table header of a cover of the flat layout: the first row with NO and 品目/ITEM; its columns and labels. */
+function findFlatCoverTable(book, sheet) {
+  const { strings } = book.index(sheet);
+  for (const r of [...strings.keys()].sort((x, y) => x - y)) {
+    const cols = {};
+    const keys = {};
+    for (const { c, key } of strings.get(r)) {
+      const upper = key.toUpperCase();
+      const hit = FLAT_COVER_COLUMNS.find(([name, test]) => cols[name] === undefined && test(upper));
+      if (hit) {
+        cols[hit[0]] = c;
+        keys[hit[0]] = key;
+      }
+    }
+    if (cols.no !== undefined && cols.name !== undefined) return { row: r, cols, keys };
+  }
+  return null;
+}
+
+/** The item lines of a cover of the flat layout: the rows below its table header that have a name or an amount. */
+function flatCoverLines(book, sheet, table) {
+  const { cols } = table;
+  const lines = [];
+  for (const r of book.index(sheet).rowNumbers.filter((n) => n > table.row)) {
+    const noText = book.text(sheet, r, cols.no);
+    const name = book.text(sheet, r, cols.name);
+    if ([noText, name].some((text) => numberOf(text) === null && FLAT_COVER_END.test(squash(text)))) break;
+    const amount = numberOf(book.value(sheet, r, cols.amount));
+    if (name === '' && amount === null && !book.failed(sheet, r, cols.amount)) continue;
+    lines.push({
+      row: r, name, spec: book.text(sheet, r, cols.spec), remark: book.text(sheet, r, cols.remark), amount,
+    });
+  }
+  return lines;
+}
+
+/**
+ * The 特記事項 lines of a cover of the flat layout: the rows below the label down to the first empty one (the texts
+ * of a row joined); on the old form's arrangement, the lines right of the label (readNotes).
+ */
+function readFlatNotes(book, sheet, from) {
+  const hit = findLabel(book, sheet, (key) => NOTES_KEYS.includes(key), from)
+    ?? findLabel(book, sheet, (key) => NOTES_KEYS.includes(key));
+  if (!hit) return [];
+  if (book.text(sheet, hit.r, rightOf(book, sheet, hit.r, hit.c)) !== '') return readNotes(book, sheet, from);
+  const { strings } = book.index(sheet);
+  const notes = [];
+  for (let r = hit.r + 1; r <= sheet.maxRow; r += 1) {
+    const texts = (strings.get(r) ?? []).filter(({ c, text }) => c >= hit.c && text.trim() !== '');
+    if (texts.length === 0 || texts.some(({ key }) => REVISION_KEYS.includes(key))) break;
+    notes.push(texts.map(({ text }) => text.trim()).join(' '));
+  }
+  return notes;
+}
+
+/**
+ * What a workbook of the flat layout says beside its groups, in the shape readCover returns: header and notes from
+ * the cover; the mark-ups (rates from their labels), 소계 (the sum) and 合計金額 (the proposal, else the sum) from
+ * the detail sheet, in won; the adjustment its proposal formula stands for.
+ */
+function readFlatCover(book, sheet, table, found, unit, issues) {
+  const header = readCoverHeader(book, sheet, table ? table.row : sheet.maxRow + 1, issues);
+  const notes = readFlatNotes(book, sheet, table ? table.row + 1 : 0);
+  if (!table) issues.push(MSG.noTable);
+  const won = (line) => (line && !line.amountFailed && line.amount !== null ? line.amount * unit : null);
+  const part = (mark) => ({
+    found: mark !== null, rate: mark ? mark.rate : null, amount: mark ? won(mark.line) : null,
+  });
+  const totalLine = found.proposal ?? found.sum;
+  let adjustRule = null;
+  if (found.proposal) adjustRule = adjustOfFormula(found.proposal.amountFormula, unit);
+  else if (found.sum) adjustRule = { mode: 'none' };
+  return {
+    header,
+    notes,
+    lines: table ? flatCoverLines(book, sheet, table) : [],
+    safety: part(found.safety),
+    mgmt: part(found.mgmt),
+    profit: part(found.profit),
+    box: null,
+    subtotal: won(found.sum),
+    total: won(totalLine),
+    totalFormula: totalLine ? totalLine.amountFormula : null,
+    adjustRule,
+  };
+}
+
+/** 원 or 천원 of a workbook of the flat layout: its detail header, else the 單價 / 金額 header of its cover. */
+function flatUnitOf(keys, table) {
+  const read = detailUnitOf(keys);
+  return read.known || !table ? read : detailUnitOf({ price: table.keys.price, amount: table.keys.amount });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -927,6 +1046,44 @@ function detailLines(book, sheet, head) {
     };
     const empty = line.no === null && line.name === '' && line.spec === '' && line.remark === ''
       && line.qty === null && line.price === null && line.amount === null;
+    if (!empty) lines.push(line);
+  }
+  return lines;
+}
+
+/** The rows of the detail table below its header that are not empty, as the flat layout reads them (import-flat.js). */
+function flatLines(book, sheet, head) {
+  const { cols } = head;
+  const tableCols = Object.values(cols);
+  const firstCol = Math.min(...tableCols);
+  const lastCol = Math.max(...tableCols);
+  const lines = [];
+  for (const r of book.index(sheet).rowNumbers.filter((n) => n > head.row)) {
+    const texts = [];
+    for (let c = firstCol; c <= lastCol; c += 1) {
+      if (c === cols.no && numberOf(book.value(sheet, r, c)) !== null) continue;   // a running number
+      const text = book.text(sheet, r, c);
+      if (text !== '') texts.push(text);
+    }
+    const amountCell = book.cell(sheet, r, cols.amount);
+    const line = {
+      row: r,
+      noText: book.text(sheet, r, cols.no),
+      no: numberOf(book.value(sheet, r, cols.no)),
+      name: book.text(sheet, r, cols.name),
+      spec: book.text(sheet, r, cols.spec),
+      qty: numberOf(book.value(sheet, r, cols.qty)),
+      unit: book.text(sheet, r, cols.unit),
+      price: numberOf(book.value(sheet, r, cols.price)),
+      amount: numberOf(book.value(sheet, r, cols.amount)),
+      amountFormula: isRecord(amountCell) && typeof amountCell.f === 'string' && amountCell.f !== ''
+        ? amountCell.f : null,
+      amountFailed: book.failed(sheet, r, cols.amount),
+      remark: book.text(sheet, r, cols.remark),
+      text: texts.join(TEXT_JOIN),
+    };
+    const empty = line.text === '' && line.no === null && line.qty === null && line.price === null
+      && line.amount === null && !line.amountFailed;
     if (!empty) lines.push(line);
   }
   return lines;
@@ -1108,21 +1265,32 @@ function importWorkbook(raw, options) {
   if (!detail) return unreadable(REASON.noDetail);
   const head = findDetailHeader(book, detail);
   if (!head) return unreadable(REASON.noHeader);
-  const totalHit = findTotal(book, cover);
-  if (!totalHit) return unreadable(REASON.noTotal);
+  const ours = isRecord(raw) && raw.application === OUR_APPLICATION;
+  const found = ours ? null : findBlocks(book, detail, head);
+  // the flat layout of the Cowork skill: sections that carry their subtotals and the row of the direct cost
+  const flat = ours || found ? null : flatSections(flatLines(book, detail, head));
+  let coverInfo;
+  let unit = 1;
+  if (flat) {
+    const table = findFlatCoverTable(book, cover);
+    const read = flatUnitOf(head.keys, table);
+    unit = read.unit;
+    if (!read.known) issues.push(MSG.unit);
+    coverInfo = readFlatCover(book, cover, table, flat, unit, issues);
+  } else {
+    const totalHit = findTotal(book, cover);
+    if (!totalHit) return unreadable(REASON.noTotal);
+    coverInfo = readCover(book, cover, totalHit, issues);
+  }
 
   const at = stampOf(now);
   const user = typeof userName === 'string' ? userName : '';
   const sourceName = typeof fileName === 'string' ? fileName : '';
-  const ours = isRecord(raw) && raw.application === OUR_APPLICATION;
-  const found = ours ? null : findBlocks(book, detail, head);
-  const coverInfo = readCover(book, cover, totalHit, issues);
   // a quotation of the Cowork skill: 1SET blocks on the detail sheet; without any, an empty detail table under a
   // cover whose lines end with the row of the direct cost
-  const blocks = found ?? (!ours && isDirectLine(coverInfo.items[coverInfo.items.length - 1])
+  const blocks = flat ? null : found ?? (!ours && isDirectLine(coverInfo.items[coverInfo.items.length - 1])
     && detailIsEmpty(book, detail, head) ? { byRow: new Map(), list: [], outside: [] } : null);
-  let unit = 1;
-  if (!blocks) {
+  if (!blocks && !flat) {
     const read = detailUnitOf(head.keys);
     unit = read.unit;
     if (!read.known) issues.push(MSG.unit);
@@ -1130,15 +1298,23 @@ function importWorkbook(raw, options) {
   const { header } = coverInfo;
   const source = { type: 'import', label: sourceName, date: header.date };
   const units = unitsOf(settings);
-  const built = blocks
-    ? {
+  let built;
+  if (flat) {
+    built = {
+      ...flatGroups(flat, coverInfo.lines, { unit, units, settings, source, issues, detailSheet: detail.name }),
+      tailRows: true,
+    };
+  } else if (blocks) {
+    built = {
       ...coworkGroups(coverInfo.items, blocks, {
         detailSheet: detail.name, sheetNames: sheets.map((sheet) => sheet.name), units, settings, source, issues,
       }),
       unparsed: [],
       tailRows: false,
-    }
-    : legacyGroups(book, detail, head, coverInfo, { unit, ours, units, settings, source, issues });
+    };
+  } else {
+    built = legacyGroups(book, detail, head, coverInfo, { unit, ours, units, settings, source, issues });
+  }
   const { groups, fileWons, unparsed, fileDirect } = built;
 
   // rates: the cover's numbers; when one is missing, its amount over the direct cost
@@ -1165,7 +1341,7 @@ function importWorkbook(raw, options) {
     const boxLabel = coverInfo.box.label !== '' ? coverInfo.box.label : ADJUST_LABEL;
     adjust = { mode: 'manual', unit: fallbackUnit, manualTotal: totalWon, label: boxLabel };
   } else {
-    const rule = adjustOfFormula(coverInfo.totalFormula);
+    const rule = flat ? coverInfo.adjustRule : adjustOfFormula(coverInfo.totalFormula);
     if (rule && rule.mode !== 'none') {
       adjust = { mode: rule.mode, unit: rule.unit, manualTotal: null, label: ADJUST_LABEL };
     } else if (rule) {
@@ -1186,7 +1362,9 @@ function importWorkbook(raw, options) {
     id: newId(),
     meta: { createdAt: at, createdBy: user, savedAt: at, savedBy: user, status: 'imported', rev: 0 },
     header,
-    pricing: { mgmtRate, profitRate, safetyRate, adjust, detailUnit: unit, tailRows: built.tailRows },
+    pricing: {
+      mgmtRate, profitRate, safetyRate, adjust, detailUnit: flat ? built.detailUnit : unit, tailRows: built.tailRows,
+    },
     groups,
     notes: coverInfo.notes,
     risks: [],
@@ -1216,6 +1394,19 @@ function importWorkbook(raw, options) {
       shown.subtotalWon),
     line(squash(C.total), coverInfo.total, shown.totalWon),
   ];
+  // the flat layout rounds its mark-ups to whole 천원; this program keeps them in won
+  if (flat) {
+    for (const [part, name, calcWon] of [
+      [coverInfo.safety, C.safety, shown.safetyWon], [coverInfo.mgmt, C.mgmt, shown.mgmtWon],
+      [coverInfo.profit, C.profit, shown.profitWon],
+    ]) {
+      const fileWon = part.amount === null ? null : whole(part.amount);
+      if (!part.found || fileWon === null || fileWon === calcWon) continue;
+      if (roundToUnit(calcWon, 1000, 'round') === fileWon) {
+        issues.push(MSG.markupRounded(name, Math.abs(fileWon - calcWon)));
+      }
+    }
+  }
   const uniqueIssues = [...new Set(issues)];
   quote.importInfo = { sourceName, importedAt: at, comparisons, issues: uniqueIssues };
 
@@ -1224,7 +1415,7 @@ function importWorkbook(raw, options) {
   return {
     status: comparisons.every((entry) => entry.equal) ? 'match' : 'diff',
     reason: '',
-    form: blocks ? 'cowork' : ours ? 'ours' : 'legacy',
+    form: flat ? 'cowork-flat' : blocks ? 'cowork' : ours ? 'ours' : 'legacy',
     quote,
     comparisons,
     unparsed,
@@ -1239,14 +1430,17 @@ function importWorkbook(raw, options) {
  * - status 'match' (every amount of the file equals this program's), 'diff', or 'unreadable' (then `reason` is a
  *   Korean sentence, `quote` null, the lists empty and there is no `form`).
  * - form: the kind of workbook read: 'ours' (written by this program), 'cowork' (made by the Cowork quotation skill;
- *   a line priced from a 1SET block comes in as a note row and one row per cost element) or 'legacy' (the old form).
+ *   a line priced from a 1SET block comes in as a note row and one row per cost element), 'cowork-flat' (the other
+ *   layout of that skill, a detail sheet in 천원: every section is a group and every work line a row) or 'legacy'
+ *   (the old form).
  * - quote: status 'imported', rows with basis 'estimated', source { type: 'import', label: fileName, date } and
  *   recheck true, no cost; importInfo holds the comparisons and issues. It passes normaliseQuote unchanged.
  * - comparisons: [{ label, fileWon, calcWon, equal }] in won: '<n>. 소계' per group, then 직접비, 안전관리비 (only
  *   when the file has that line), 관리비, 기업이윤, 소계, 合計金額. A missing file value is null (and not equal). A
  *   total typed by hand (no formula) is set against the calculated sum, so that it shows as a difference although the
  *   quote keeps it as its manual total. The 소계 of a Cowork file, whose mark-ups are not rounded, is set against the
- *   sum of its rows in whole won when it is just that sum.
+ *   sum of its rows in whole won when it is just that sum. The flat layout rounds its mark-ups to whole 천원: such a
+ *   difference is also said in `issues`.
  * - unparsed: [{ sheet, row (1-based), text, suggested: 'note'|'discard', groupIndex (-1 before the first group),
  *   afterRows }] rows of the detail table that are neither group header, item, subtotal nor total.
  * - issues: Korean sentences about what was read with doubt (rounded values, a missing date, formulas that could

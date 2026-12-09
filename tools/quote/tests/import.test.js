@@ -907,3 +907,171 @@ test('cowork: a numbered row that holds nothing, a link written with + and a lin
   const notes = result.quote.groups[0].rows.filter((row) => row.kind === 'note').map((row) => row.text);
   assert.deepEqual(notes, ['가이드 롤러 교체 / 롤러 φ60 — 3SET (1SET 300,000원)', '시험 브래킷 추가 — 2SET (1SET 93,000원) · 납기 2주']);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// The other layout of the Cowork skill: cover 견적서 and a flat detail sheet in 천원 (sections A. / Ⅰ. carrying
+// their subtotal, a 단위 column, then the direct cost, the mark-ups with their rates in the labels and the proposal)
+// ---------------------------------------------------------------------------------------------------------------
+
+const FLAT_LABELS = ['1. 소계', '2. 소계', '3. 소계', '직접비', '안전관리비', '관리비', '기업이윤', '소계', '合計金額'];
+const FLAT_FILE = [1500000, 3400000, 100000, 5000000, 75000, 150000, 350000, 5575000, 5600000];
+const FLAT_SHAPE = [
+  {
+    name: '기구 설계', spec: '승인도 포함', remark: '(설계 5.0 M/D)', lump: false, rows: [
+      { kind: 'item', name: '설계 검토 · 기준서', spec: '사양서 검토', qtyMilli: 2000, unit: 'M/D', price: 300000, remark: '기존 도면 기준' },
+      { kind: 'item', name: 'LAYOUT · GA', spec: '평면 · 정면', qtyMilli: 3000, unit: 'M/D', price: 300000, remark: '' },
+    ],
+  },
+  {
+    name: '제작 · 조립', spec: '프레임 · 구동부', remark: '', lump: false, rows: [
+      { kind: 'item', name: '프레임 제작', spec: 'SS400 □100', qtyMilli: 4000, unit: 'EA', price: 187500, remark: '' },
+      { kind: 'item', name: '구동부 재조립', spec: '3.7kW 모터', qtyMilli: 2000, unit: 'SET', price: 425000, remark: '' },
+      { kind: 'md', name: '현장 설치 · 시운전', people: 2, daysMilli: 3000, price: 300000, mdRateName: '기본', remark: '' },
+    ],
+  },
+  {
+    name: '운송', spec: '5톤 카고', remark: '가상 비고', lump: true, rows: [
+      { kind: 'item', name: '운송', spec: '5톤 카고 1대', qtyMilli: 1000, unit: '식', price: 100000, remark: '' },
+    ],
+  },
+];
+const FLAT_UNPARSED = [
+  { sheet: '내역서', row: 10, text: '※ 도장 색상은 귀사 표준', suggested: 'note', groupIndex: 1, afterRows: 2 },
+  { sheet: '내역서', row: 21, text: '※ M/D 단가 — 설계 · 설치 300천원 (가상)', suggested: 'discard', groupIndex: 2, afterRows: 1 },
+  { sheet: '내역서', row: 22, text: '※ 노란 칸을 바꾸면 합계가 다시 계산됩니다.', suggested: 'discard', groupIndex: 2, afterRows: 1 },
+];
+const ROUND_TO_100000 = Object.freeze({ mode: 'round', unit: 100000, manualTotal: null, label: '조정' });
+
+test('cowork flat: the sections become groups, the work lines rows, and every amount matches', () => {
+  const result = run(cowork('flat'));
+  assert.equal(result.status, 'match');
+  assert.equal(result.form, 'cowork-flat');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(shape(result.quote), FLAT_SHAPE);
+  assert.deepEqual(result.unparsed, FLAT_UNPARSED);
+  assert.deepEqual(result.comparisons.map((line) => line.label), FLAT_LABELS);
+  assert.deepEqual(result.comparisons.map((line) => line.fileWon), FLAT_FILE);
+  assert.ok(result.comparisons.every((line) => line.equal && line.fileWon === line.calcWon));
+  const totals = computeTotals(result.quote);
+  assert.deepEqual([totals.directWon, totals.safetyWon, totals.mgmtWon, totals.profitWon, totals.sumWon, totals.totalWon],
+    [5000000, 75000, 150000, 350000, 5575000, 5600000]);
+  assert.deepEqual(normaliseQuote(result.quote).quote, result.quote);
+
+  // the text row inside a section goes back where it stood when it is kept as a note
+  const kept = applyImportChoices(result, { 0: 'note' });
+  assert.deepEqual(shape(kept)[1].rows.map((row) => row.kind), ['item', 'item', 'note', 'md']);
+  assert.equal(shape(kept)[1].rows[2].text, '※ 도장 색상은 귀사 표준');
+});
+
+test('cowork flat: header beside the labels of 견적서, notes below 特記事項, rates from the labels', () => {
+  const { quote } = run(cowork('flat'));
+  assert.deepEqual(quote.header, {
+    customer: '테스트산업(주)',
+    attention: '홍길동 책임 (생산기술팀)',
+    project: '조립라인 컨베이어 이설 공사',
+    delivery: '발주 후 8주',
+    place: '',
+    payment: '계약금 30%, 잔금 70%',
+    validity: '30일',
+    date: '2026-12-03',
+  });
+  assert.deepEqual(quote.notes, ['1. 본 견적은 가상 자료로 만든 시험용입니다.', '2. 부가가치세 별도']);
+  assert.deepEqual(quote.pricing, {
+    mgmtRate: 3, profitRate: 7, safetyRate: 1.5, adjust: ROUND_TO_100000, detailUnit: 1000, tailRows: true,
+  });
+  for (const row of quote.groups.flatMap((group) => group.rows)) {
+    assert.deepEqual([row.basis, row.recheck, row.cost, row.ref], ['estimated', true, null, null]);
+    assert.deepEqual(row.source, { type: 'import', label: '기존 견적서.xlsx', date: '2026-12-03' });
+  }
+});
+
+test('cowork flat: written again by this program and read back, the same quote', () => {
+  const imported = run(cowork('flat')).quote;
+  const { result, totals } = roundTrip(imported);
+  assert.equal(result.status, 'match');
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(shape(result.quote), FLAT_SHAPE);
+  assert.deepEqual(result.quote.pricing, imported.pricing);
+  assert.equal(totals.totalWon, 5600000);
+});
+
+test('cowork flat: cover lines that sum several sections, an amount below 1,000 won and mark-ups cut to 천원', () => {
+  const result = run(cowork('flat-summary'));
+  assert.equal(result.status, 'diff');
+  assert.equal(result.form, 'cowork-flat');
+  assert.deepEqual(result.issues, [
+    '갑지 2줄이 내역서 구분 3개와 맞지 않아 그룹은 내역서 구분을 따랐습니다',
+    '내역서 10행 금액이 천원 단위로 떨어지지 않아 내역을 원 단위로 들여왔습니다',
+    '관리비: 파일이 천원 단위로 반올림해 프로그램 계산과 35원 다릅니다',
+    '기업이윤: 파일이 천원 단위로 반올림해 프로그램 계산과 415원 다릅니다',
+  ]);
+  assert.deepEqual(result.comparisons.map((line) => [line.label, line.fileWon, line.calcWon]), [
+    ['1. 소계', 1200000, 1200000],
+    ['2. 소계', 900000, 900000],
+    ['3. 소계', 1234500, 1234500],
+    ['직접비', 3334500, 3334500],
+    ['관리비', 100000, 100035],
+    ['기업이윤', 233000, 233415],
+    ['소계', 3667500, 3667950],
+    ['合計金額', 3700000, 3700000],
+  ]);
+  assert.deepEqual(unequal(result), ['관리비', '기업이윤', '소계']);
+  assert.deepEqual(shape(result.quote), [
+    {
+      name: '기본 설계', spec: '', remark: '', lump: false, rows: [
+        { kind: 'item', name: '사양 검토', spec: '사양서 20쪽', qtyMilli: 1500, unit: 'M/D', price: 300000, remark: '가상 비고' },
+        { kind: 'item', name: 'LAYOUT', spec: '평면 · 정면', qtyMilli: 2500, unit: 'M/D', price: 300000, remark: '' },
+      ],
+    },
+    {
+      name: '제작도', spec: '', remark: '', lump: false, rows: [
+        { kind: 'item', name: '프레임 부품도', spec: '가공품 부품도', qtyMilli: 3000, unit: 'M/D', price: 300000, remark: '추정 — 수량근거 시트' },
+      ],
+    },
+    {
+      name: '현지 출장', spec: '', remark: '', lump: false, rows: [
+        { kind: 'item', name: '① 초기 현장 조사', spec: '2명 × 3일', qtyMilli: 1000, unit: '식', price: 1234500, remark: '출장내역 참조' },
+      ],
+    },
+  ]);
+  assert.deepEqual(result.unparsed, [
+    { sheet: '내역서', row: 21, text: '※ 제작도 수량(M/D)은 수량근거 시트에서 옵니다.', suggested: 'discard', groupIndex: 2, afterRows: 1 },
+  ]);
+  assert.equal(result.quote.header.attention, '');
+  assert.equal(result.quote.header.date, '2026-12-03');
+  assert.deepEqual(result.quote.notes, ['1. 가상 견적입니다.']);
+  assert.deepEqual(result.quote.pricing, {
+    mgmtRate: 3, profitRate: 7, safetyRate: null, adjust: ROUND_TO_100000, detailUnit: 1, tailRows: true,
+  });
+});
+
+test('cowork flat: a section subtotal that misses one of its rows is a difference of its group, with its reason', () => {
+  const raw = cowork('flat');
+  setCell(sheetNamed(raw, '내역서'), 'G7', { v: 1600, f: 'SUBTOTAL(9,G8:G10)' });
+  setCell(sheetNamed(raw, '견적서'), 'F15', { v: 1600, f: "'내역서'!G7" });
+  setCell(sheetNamed(raw, '견적서'), 'G15', { v: 1600, f: 'F15*D15' });
+  const result = run(raw);
+  assert.equal(result.status, 'diff');
+  assert.deepEqual(result.issues, ['내역서 7행 B. 제작 · 조립 소계가 그 아래 줄 금액의 합과 다릅니다']);
+  assert.deepEqual(unequal(result), ['2. 소계']);
+  assert.deepEqual(result.comparisons[1], { label: '2. 소계', fileWon: 1600000, calcWon: 3400000, equal: false });
+  assert.deepEqual(shape(result.quote), FLAT_SHAPE);
+});
+
+test('cowork flat: a proposal typed as a number, and a workbook that ends with the sum', () => {
+  const typed = cowork('flat');
+  setCell(sheetNamed(typed, '내역서'), 'G19', { v: 5500 });
+  const result = run(typed);
+  assert.equal(result.status, 'diff');
+  assert.deepEqual(result.issues, ['合計金額이 수식 없이 숫자로 적혀 있어 직접 입력한 합계로 들여왔습니다']);
+  assert.deepEqual(result.quote.pricing.adjust, { mode: 'manual', unit: 1000000, manualTotal: 5500000, label: '조정' });
+  assert.deepEqual(result.comparisons.at(-1), { label: '合計金額', fileWon: 5500000, calcWon: 5575000, equal: false });
+
+  const noProposal = cowork('flat');
+  for (const a1 of ['A19', 'G19', 'H19']) setCell(sheetNamed(noProposal, '내역서'), a1, null);
+  const ended = run(noProposal);
+  assert.equal(ended.status, 'match');
+  assert.deepEqual(ended.issues, []);
+  assert.deepEqual(ended.quote.pricing.adjust, { mode: 'none', unit: 1000000, manualTotal: null, label: '조정' });
+  assert.deepEqual(ended.comparisons.at(-1), { label: '合計金額', fileWon: 5575000, calcWon: 5575000, equal: true });
+});

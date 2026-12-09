@@ -10,7 +10,7 @@ the 사양 column, a quantity format with the unit in it, mark-up formulas with 
 spaces and the old spelling 代金指拂防法. Everything in them is invented: the sample quote of the unit tests plus one
 line typed directly on the cover (현장 가설 / 작업 발판 외 / 1식 / 1,700,000); mark-ups 3 % and 7 %.
 
-Eight files are written next to this script; every run writes the same bytes (fixed document dates and zip times) and
+Ten files are written next to this script; every run writes the same bytes (fixed document dates and zip times) and
 prints the sha256 of each file.
 
   legacy-normal            the form as people filled it in
@@ -23,10 +23,15 @@ prints the sha256 of each file.
   cowork-normal            the layout of the Cowork quotation skill (1SET blocks on the detail sheet, 안전관리비,
                            TRUNC), as Excel saves it
   cowork-nocache           cowork-normal as openpyxl writes it, which is how the skill writes its files
+  cowork-flat              the other layout Cowork writes (cover 견적서, flat detail sheet in 천원 with sections A. B.
+                           C., mark-ups rounded to 천원, proposal rounded to 100,000 won); one cover line per section
+  cowork-flat-summary      the same layout with sections Ⅰ. Ⅱ. Ⅲ., cover lines that sum several sections, no
+                           안전관리비, amounts taken from extra sheets and mark-ups whose rounding shows
 """
 import datetime
 import hashlib
 import io
+import math
 import pathlib
 import zipfile
 
@@ -541,6 +546,248 @@ def build_cowork(path):
     wb.close()
 
 
+# ---- Cowork quotations on a flat detail sheet -----------------------------------------------------------------------
+# The other layout Cowork writes: a cover sheet named 견적서 (labels on the left, the supplier block on the right,
+# the 合計金額 sentence above the table, amounts in 천원) and a flat detail sheet: sections (a marker 'Ⅰ.' or 'A.'
+# with the section subtotal on its own row), numbered work lines with a 단위 column, then the direct cost, the mark-ups
+# rounded to whole 천원 with their rates in the labels, the sum and the proposal rounded to 100,000 won. Quantities or
+# prices may come from extra sheets. Everything is invented.
+# Sections: rows are (name, spec, quantity or (sheet, cell, cached), unit, unit price in 천원 or (sheet, cell, cached),
+# remark); a row of one text is a text row.
+FLAT_SECTIONS = {
+    'lines': [
+        ('A', '기구 설계', [
+            ('설계 검토 · 기준서', '사양서 검토', 2, 'M/D', 300, '기존 도면 기준'),
+            ('LAYOUT · GA', '평면 · 정면', 3, 'M/D', 300, None),
+        ]),
+        ('B', '제작 · 조립', [
+            ('프레임 제작', 'SS400 □100', 4, 'EA', 187.5, None),
+            ('구동부 재조립', '3.7kW 모터', 2, 'SET', 425, None),
+            ('※ 도장 색상은 귀사 표준',),
+            ('현장 설치 · 시운전', '2인 3일', 6, 'M/D', 300, None),
+        ]),
+        ('C', '운송', [
+            ('운송', '5톤 카고 1대', 1, '식', ('출장내역', 'D4', 100), None),
+        ]),
+    ],
+    'summary': [
+        ('Ⅰ', '기본 설계', [
+            ('사양 검토', '사양서 20쪽', 1.5, 'M/D', 300, '가상 비고'),
+            ('LAYOUT', '평면 · 정면', 2.5, 'M/D', 300, None),
+        ]),
+        ('Ⅱ', '제작도', [
+            ('프레임 부품도', '가공품 부품도', ('수량근거', 'C3', 3), 'M/D', 300, '추정 — 수량근거 시트'),
+        ]),
+        ('Ⅲ', '현지 출장', [
+            ('① 초기 현장 조사', ('출장내역', '2명 × 3일'), 1, '식', ('출장내역', 'D4', 1234.5), '출장내역 참조'),
+        ]),
+    ],
+}
+# Cover lines of the variant 'lines': one per section, priced from its subtotal (name, spec, remark). As Cowork
+# writes them, a name may repeat the section's marker and wrap with an indent, and a remark may point at the section
+# on its first line.
+FLAT_COVER_LINES = [('A. 기구\n    설계', '승인도\n포함', '내역서 A\n(설계 5.0 M/D)'), ('제작 · 조립', '프레임 · 구동부', '내역서 B'),
+                    ('운송', '5톤 카고', '가상 비고')]
+FLAT_RATES = {'lines': [('안전관리비', 1.5), ('관리비', 3), ('기업이윤', 7)], 'summary': [('관리비', 3), ('기업이윤', 7)]}
+FLAT_NOTES = {'lines': ['1. 본 견적은 가상 자료로 만든 시험용입니다.', '2. 부가가치세 별도'], 'summary': ['1. 가상 견적입니다.']}
+FLAT_FOOTNOTES = {'lines': ['※ M/D 단가 — 설계 · 설치 300천원 (가상)', '※ 노란 칸을 바꾸면 합계가 다시 계산됩니다.'],
+                  'summary': ['※ 제작도 수량(M/D)은 수량근거 시트에서 옵니다.']}
+
+
+def excel_round(x, digits=0):
+    """ROUND of Excel for digits <= 0: halves away from zero."""
+    unit = 10 ** -digits
+    return math.floor(abs(x) / unit + 0.5 + 1e-9) * unit * (1 if x >= 0 else -1)
+
+
+def build_cowork_flat(path, variant):
+    """The flat Cowork layout as Excel saves it (cached values)."""
+    wb = xlsxwriter.Workbook(str(path))
+    wb.set_properties({'title': '견적서', 'created': STAMP})
+    f = {
+        'title': wb.add_format({'bold': True, 'font_size': 24, 'align': 'center'}),
+        'label': wb.add_format({'bold': True, 'align': 'center', 'border': 1}),
+        'cell': wb.add_format({'border': 1}),
+        'wrap': wb.add_format({'border': 1, 'text_wrap': True, 'align': 'center'}),
+        'num': wb.add_format({'border': 1, 'num_format': '#,##0.0'}),
+        'sum': wb.add_format({'border': 1, 'bold': True, 'num_format': '#,##0'}),
+        'section': wb.add_format({'border': 1, 'bold': True, 'bg_color': '#DDEBF7'}),
+    }
+    cover = wb.add_worksheet('견적서')
+    detail = wb.add_worksheet('내역서')
+    extra = {'수량근거': wb.add_worksheet('수량근거'), '출장내역': wb.add_worksheet('출장내역')}
+    extra['수량근거'].write_string(0, 0, '수 량 근 거')
+    extra['수량근거'].write_string(2, 1, '프레임 부품도 (종)')
+    extra['수량근거'].write_number(2, 2, 3)
+    extra['출장내역'].write_string(0, 0, '출 장 내 역')
+    extra['출장내역'].write_number(3, 1, 2)
+    extra['출장내역'].write_number(3, 2, 3)
+    extra['출장내역'].write_number(3, 3, 1234.5 if variant == 'summary' else 100)
+
+    # ---- detail sheet ----------------------------------------------------------------------------------------------
+    detail.write_string(0, 2, f'내 역 서  — {HEADER["project"]}')
+    for c, label in enumerate(['NO.', '품목 / 작업항목', '규격 / 내용', '수량', '단위', '단가', '금액', '비고']):
+        detail.write_string(2, c, label, f['label'])
+    r = 3
+    no = 0
+    section_rows = []
+    for marker, name, rows in FLAT_SECTIONS[variant]:
+        head = r
+        r += 1
+        units = 0
+        md = 0
+        for row in rows:
+            if len(row) == 1:
+                detail.write_string(r, 1, row[0])
+                r += 1
+                continue
+            no += 1
+            item, spec, qty, unit, price, remark = row
+            detail.write_number(r, 0, no, f['cell'])
+            detail.write_string(r, 1, item, f['cell'])
+            if isinstance(spec, tuple):
+                detail.write_formula(r, 2, f"='{spec[0]}'!$B$4&\"명 × \"&'{spec[0]}'!$C$4&\"일\"", f['cell'], spec[1])
+            else:
+                detail.write_string(r, 2, spec, f['cell'])
+            if isinstance(qty, tuple):
+                detail.write_formula(r, 3, f"='{qty[0]}'!${qty[1][0]}${qty[1][1:]}", f['num'], qty[2])
+                qty = qty[2]
+            else:
+                detail.write_number(r, 3, qty, f['num'])
+            detail.write_string(r, 4, unit, f['cell'])
+            if isinstance(price, tuple):
+                detail.write_formula(r, 5, f"='{price[0]}'!${price[1][0]}${price[1][1:]}", f['num'], price[2])
+                price = price[2]
+            else:
+                detail.write_number(r, 5, price, f['num'])
+            detail.write_formula(r, 6, f'={ref(r, 3)}*{ref(r, 5)}', f['num'], qty * price)
+            if remark:
+                detail.write_string(r, 7, remark, f['cell'])
+            units += qty * price
+            md += qty if unit == 'M/D' else 0
+            r += 1
+        detail.merge_range(head, 0, head, 5, f'{marker}. {name}', f['section'])
+        detail.write_formula(head, 6, f'=SUBTOTAL(9,{ref(head + 1, 6)}:{ref(r - 1, 6)})', f['sum'], units)
+        detail.write_formula(head, 7, f'="소계  ("&TEXT({md},"0.0")&" M/D)"', f['cell'], f'소계  ({md:.1f} M/D)')
+        section_rows.append((head, units))
+    last = r - 1
+
+    def tail(label, formula, value, remark=None):
+        nonlocal r
+        detail.merge_range(r, 0, r, 5, label, f['label'])
+        detail.write_formula(r, 6, formula, f['sum'], value)
+        if remark:
+            detail.write_string(r, 7, remark, f['cell'])
+        r += 1
+        return r - 1
+
+    split = None
+    if variant == 'summary':
+        (h1, u1), (h2, u2), (h3, u3) = section_rows
+        design_row = tail('설 계 비 소 계 (Ⅰ ~ Ⅱ)', f'={ref(h1, 6)}+{ref(h2, 6)}', u1 + u2)
+        travel_row = tail('출 장 비 소 계 (Ⅲ)', f'={ref(h3, 6)}', u3)
+        split = (design_row, u1 + u2, travel_row)
+    direct = sum(units for _, units in section_rows)
+    d_row = tail('직 접 비 소 계', f'=SUBTOTAL(9,{ref(3, 6)}:{ref(last, 6)})', direct)
+    marks = []
+    for name, rate in FLAT_RATES[variant]:
+        spaced = ' '.join(name)
+        won = excel_round(direct * rate / 100)
+        marks.append((name, rate, tail(f'{spaced} (직접비 × {rate:g}%)', f'=ROUND({ref(d_row, 6)}*{rate / 100:g},0)', won,
+                                       '현장 작업' if name == '안전관리비' else None), won))
+    total = direct + sum(won for *_, won in marks)
+    s_row = tail('합 계 (VAT 별도)', '=' + '+'.join(ref(row, 6) for row in [d_row] + [m[2] for m in marks]), total)
+    proposal = excel_round(total, -2)
+    p_row = tail('제 안 가 (십만원 단위 반올림)', f'=ROUND({ref(s_row, 6)},-2)', proposal, '관리비 · 이윤 포함')
+    if split:
+        design_row, design_units, _ = split
+        first = excel_round(proposal * design_units / direct, -2)
+        tail('제안가 구분 ① 설계비 (관리비 · 이윤 포함)',
+             f'=IF({ref(d_row, 6)}=0,0,ROUND({ref(p_row, 6)}*{ref(design_row, 6)}/{ref(d_row, 6)},-2))', first)
+        tail('제안가 구분 ② 출장비 (관리비 · 이윤 포함)', f'={ref(p_row, 6)}-{ref(r - 1, 6)}', proposal - first)
+    r += 1
+    for note in FLAT_FOOTNOTES[variant]:
+        detail.merge_range(r, 0, r, 7, note, None)
+        r += 1
+    detail.set_column(0, 0, 6)
+    detail.set_column(1, 2, 26)
+    detail.set_column(3, 7, 11)
+
+    # ---- cover sheet -----------------------------------------------------------------------------------------------
+    cover.merge_range(0, 0, 0, 7, '見     積     書', f['title'])
+    cover.merge_range(1, 0, 1, 7, '(QUOTATION)', None)
+    left = [('수      신', f'{HEADER["customer"]}  귀중'), ('參      考', HEADER['attention']),
+            ('工  事  名', HEADER['project']), ('納      期', HEADER['delivery']), ('代金支拂方法', HEADER['payment']),
+            ('見積有效期間', HEADER['validity'])]
+    if variant == 'summary':
+        left = [entry for entry in left if entry[0] != '參      考']
+    right = [('見積日字', '2026. 12. 03'), ('見 積 番 號', '가상-0001'), ('供 給 者', COMPANY['name']),
+             ('代表理事', COMPANY['ceo']), ('住      所', COMPANY['address']), ('擔  當  者', '가상 담당자')]
+    for i, ((label, value), (rlabel, rvalue)) in enumerate(zip(left, right)):
+        cover.merge_range(3 + i, 0, 3 + i, 1, label, f['label'])
+        cover.merge_range(3 + i, 2, 3 + i, 4, value, f['cell'])
+        cover.write_string(3 + i, 5, rlabel, f['label'])
+        cover.merge_range(3 + i, 6, 3 + i, 7, rvalue, f['cell'])
+    cover.merge_range(10, 0, 10, 1, '合 計 金 額', f['label'])
+    cover.merge_range(10, 2, 10, 7, '', f['cell'])
+    cover.write_formula(10, 2, f'="一金  "&TEXT(\'내역서\'!{ref(p_row, 6)}*1000,"#,##0")&" 원整 (VAT 別途)"', f['cell'],
+                        f'一金  {int(proposal * 1000):,} 원整 (VAT 別途)')
+    for c, label in enumerate(['NO.', '品 目 / ITEM', '規 格 / DESCRIPTION, SIZE', "數量\nQ'TY", '單位\nUNIT',
+                               '單 價 / PRICE\n(천원)', '金 額 / AMOUNT\n(천원)', '備 考 / REMARK']):
+        cover.write_string(12, c, label, f['wrap'])
+    r = 13
+    if variant == 'lines':
+        lines = [(name, spec, remark, 1, '식', head, units)
+                 for (name, spec, remark), (head, units) in zip(FLAT_COVER_LINES, section_rows)]
+    else:
+        design_row, design_units, travel_row = split
+        md = sum(row[2] if not isinstance(row[2], tuple) else row[2][2]
+                 for _, _, rows in FLAT_SECTIONS['summary'][:2] for row in rows if len(row) > 1 and row[3] == 'M/D')
+        lines = [('설계비', f'승인도 {md:.1f} M/D 외', '내역서 Ⅰ ~ Ⅱ', md, 'M/D', design_row, design_units),
+                 ('출장비', '① 초기 현장 조사 2명 × 3일', '내역서 Ⅲ · 출장내역', 1, '식', travel_row, direct - design_units)]
+    first = r
+    for no, (name, spec, remark, qty, unit, source_row, units) in enumerate(lines, start=1):
+        cover.write_number(r, 0, no, f['cell'])
+        cover.write_string(r, 1, name, f['cell'])
+        cover.write_string(r, 2, spec, f['cell'])
+        cover.write_number(r, 3, qty, f['num'])
+        cover.write_string(r, 4, unit, f['cell'])
+        if qty == 1:
+            cover.write_formula(r, 5, f"='내역서'!{ref(source_row, 6)}", f['num'], units)
+            cover.write_formula(r, 6, f'={ref(r, 5)}*{ref(r, 3)}', f['num'], units)
+        else:
+            cover.write_formula(r, 5, f'=IF({ref(r, 3)}=0,0,{ref(r, 6)}/{ref(r, 3)})', f['num'], units / qty)
+            cover.write_formula(r, 6, f"='내역서'!{ref(source_row, 6)}", f['num'], units)
+        cover.write_string(r, 7, remark, f['cell'])
+        r += 1
+    cover.merge_range(r, 0, r, 5, '直 接 費 小 計', f['label'])
+    cover.write_formula(r, 6, f'=SUM({ref(first, 6)}:{ref(r - 1, 6)})', f['sum'], direct)
+    r += 1
+    rates = dict((name, rate) for name, rate, *_ in marks)
+    by_name = {name: (row, won) for name, _, row, won in marks}
+    if '안전관리비' in rates:
+        cover.merge_range(r, 0, r, 5, f'安全管理費 {rates["안전관리비"]:g}%', f['label'])
+        cover.write_formula(r, 6, f"='내역서'!{ref(by_name['안전관리비'][0], 6)}", f['sum'], by_name['안전관리비'][1])
+        r += 1
+    cover.merge_range(r, 0, r, 5, f'管理費 {rates["관리비"]:g}% + 企業利潤 {rates["기업이윤"]:g}%', f['label'])
+    cover.write_formula(r, 6, f"='내역서'!{ref(by_name['관리비'][0], 6)}+'내역서'!{ref(by_name['기업이윤'][0], 6)}",
+                        f['sum'], by_name['관리비'][1] + by_name['기업이윤'][1])
+    r += 1
+    cover.merge_range(r, 0, r, 5, '合 計 (VAT 別途, 十萬원 단위 端數調整)', f['label'])
+    cover.write_formula(r, 6, f"='내역서'!{ref(p_row, 6)}", f['sum'], proposal)
+    r += 2
+    cover.merge_range(r, 0, r, 7, '特 記 事 項', f['label'])
+    r += 1
+    for note in FLAT_NOTES[variant]:
+        cover.merge_range(r, 0, r, 7, note, None)
+        r += 1
+    cover.merge_range(r + 1, 0, r + 1, 7, f'{COMPANY["name"]}   대표이사  {COMPANY["ceo"]}', None)
+    cover.set_column(0, 0, 6)
+    cover.set_column(1, 2, 24)
+    cover.set_column(3, 7, 11)
+    wb.close()
+
+
 def main():
     names = ['normal', 'inserted-rows', 'overwritten', 'direct-row', 'text-rows']
     written = []
@@ -557,6 +804,10 @@ def main():
     cowork_nocache = HERE / 'cowork-nocache.xlsx'
     resave_without_cache(cowork, cowork_nocache)
     written.append(cowork_nocache)
+    for variant, name in [('lines', 'cowork-flat'), ('summary', 'cowork-flat-summary')]:
+        path = HERE / f'{name}.xlsx'
+        build_cowork_flat(path, variant)
+        written.append(path)
     for path in written:
         print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')
 
