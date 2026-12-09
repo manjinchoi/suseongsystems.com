@@ -8,7 +8,9 @@
 //   numbers (12, 0.5, .5, 1E3), "text" (two quotes stand for one), TRUE / FALSE, error values (#DIV/0!, #REF!, ...)
 //   + - * / &, comparisons = <> < > <= >=, unary - and +, postfix %, parentheses
 //   cell references A1, $A$1, Sheet1!A1, '시트 이름'!A1 (two apostrophes stand for one)
-//   ranges A1:B3, as arguments of SUM only
+//   ranges A1:B3, as arguments of SUM and SUBTOTAL only
+//   SUBTOTAL(9, ...) - a sum that leaves out the cells whose own formula uses SUBTOTAL (as Excel does); other
+//   function numbers are not supported. It needs to know the formulas of the cells it sums (ctx.formula)
 //   SUM, ROUND, ROUNDUP, ROUNDDOWN, TRUNC, TEXT(value, "#,##0" or "0"), IF(condition, then, else),
 //   IFERROR(value, fallback) - the fallback stands in for an Excel error value only; a formula this evaluator
 //   cannot read or does not support stays an error, because Excel might show a value there
@@ -466,7 +468,7 @@ function numberOf(node, host) {
   return isErr(value) ? value : toNumber(value);
 }
 
-function sum(args, host) {
+function sum(args, host, skip = null) {
   if (args.length === 0) return fail(REASON.args);
   let total = 0;
   for (const arg of args) {
@@ -480,6 +482,7 @@ function sum(args, host) {
       const last = single ? { r2: arg.r, c2: arg.c } : host.clip(sheet, arg);
       for (let r = r1; r <= last.r2; r++) {
         for (let c = c1; c <= last.c2; c++) {
+          if (skip !== null && skip(sheet, r, c)) continue;
           const value = host.read(sheet, r, c);
           if (typeof value === 'number') total += value;
           else if (isErr(value)) return value;
@@ -492,6 +495,22 @@ function sum(args, host) {
     }
   }
   return clean(total);
+}
+
+const SUBTOTAL_IN = /(^|[^A-Z0-9_.])SUBTOTAL\s*\(/i;
+
+/** SUBTOTAL(9, ...): SUM without the cells whose formula uses SUBTOTAL itself (subtotals inside a total). */
+function subtotal(args, host) {
+  if (args.length < 2) return fail(REASON.args);
+  const kind = numberOf(args[0], host);
+  if (isErr(kind)) return kind;
+  if (kind !== 9) return fail(`${REASON.func}: SUBTOTAL(${numberText(kind)})`);
+  if (typeof host.formula !== 'function') return fail(REASON.source);
+  const skip = (sheet, r, c) => {
+    const f = host.formula(sheet, r, c);
+    return typeof f === 'string' && SUBTOTAL_IN.test(f);
+  };
+  return sum(args.slice(1), host, skip);
 }
 
 /** ROUND, ROUNDUP, ROUNDDOWN and TRUNC: the number of xNode to the digits of digitsNode (0 when it is null). */
@@ -551,6 +570,7 @@ function choose(args, host) {
 
 const FUNCTIONS = new Map([
   ['SUM', sum],
+  ['SUBTOTAL', subtotal],
   ['ROUND', (args, host) => round(args, host, 'half')],
   ['ROUNDUP', (args, host) => round(args, host, 'up')],
   ['ROUNDDOWN', (args, host) => round(args, host, 'down')],
@@ -611,6 +631,7 @@ function callerHost(ctx) {
   return {
     open: (name) => (name === null && usable ? ctx.sheet : name),
     read: usable ? (sheet, r, c) => inputValue(ctx.get(sheet, r, c)) : () => fail(REASON.source),
+    formula: usable && typeof ctx.formula === 'function' ? (sheet, r, c) => ctx.formula(sheet, r, c) : undefined,
     clip: (sheet, range) => {
       const cells = (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1);
       if (cells > MAX_RANGE_CELLS) throw new FormulaError(REASON.range);
@@ -623,11 +644,13 @@ function callerHost(ctx) {
  * Evaluates one formula. Never throws: whatever goes wrong comes back as { error }.
  *
  * @param {string} text Formula text, with or without the leading "=".
- * @param {{ sheet?: string, get?: function(string, number, number): * }} [ctx]
+ * @param {{ sheet?: string, get?: function(string, number, number): *,
+ *   formula?: function(string, number, number): (string|null) }} [ctx]
  *   `sheet` is the name of the sheet the formula is on; `get(sheetName, r, c)` returns the value of a cell
  *   (0-based row and column): a number, a text, true / false, null or undefined for an empty cell, or
  *   { error } for a cell that holds an error. A sheet name is passed the way the formula writes it, unquoted.
- *   Without `get`, formulas that need no cell still work.
+ *   Without `get`, formulas that need no cell still work. `formula(sheetName, r, c)` gives the formula text of a
+ *   cell (null for none); SUBTOTAL needs it to leave out the subtotals inside its range.
  * @returns {number|string|boolean|{error: string}} The value Excel would show. A result that is an empty cell
  *   is 0; a comparison gives true or false. `error` is an Excel error value ('#DIV/0!', '#VALUE!', '#NUM!',
  *   '#REF!', ...) or a short Korean sentence for formulas this evaluator cannot read or does not support.
@@ -795,6 +818,7 @@ function evaluateNode(node, book) {
     entry.host = {
       open: (name) => (name === null ? entry : book.byName.get(name.toLowerCase()) ?? NO_SHEET),
       read: cellValue,
+      formula: (sheet, r, c) => sheet.formulas[r]?.get(c)?.cell.f ?? null,
       // A range may name a million rows; only the rows and columns that hold cells are worth a visit.
       clip: (sheet, range) => ({
         r2: Math.min(range.r2, sheet.rowCount - 1),

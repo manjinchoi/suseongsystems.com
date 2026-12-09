@@ -1189,3 +1189,38 @@ test('standard form: 13 groups shift the cover rows and make a long + chain', ()
   assert.deepEqual(verifyWorkbook(book), []);
   assert.equal(recalcWorkbook(book).values.get('견적갑!H34'), total);
 });
+
+test('SUBTOTAL(9, ...) sums like SUM but leaves out the cells whose formula uses SUBTOTAL', () => {
+  const cells = {
+    A1: { v: null, f: 'SUBTOTAL(9,A2:A3)' }, A2: { v: 5 }, A3: { v: 7 },
+    A4: { v: null, f: 'SUBTOTAL(9,A5:A5)' }, A5: { v: 3 },
+  };
+  const get = (sheet, rr) => {
+    const cell = cells[`A${rr + 1}`];
+    if (!cell) return null;
+    return cell.f ? evalFormula(cell.f, ctx) : cell.v;
+  };
+  const formula = (sheet, rr) => cells[`A${rr + 1}`]?.f ?? null;
+  const ctx = { sheet: 'S', get, formula };
+  assert.equal(evalFormula('SUBTOTAL(9,A1:A5)', ctx), 15);
+  assert.equal(evalFormula('SUBTOTAL(9,A1:A3)', ctx), 12);
+  assert.equal(evalFormula('SUM(A1:A5)', ctx), 30);
+  assert.deepEqual(evalFormula('SUBTOTAL(9,A1:A5)', { sheet: 'S', get }), { error: '셀 값을 읽을 수 없습니다' });
+  assert.match(evalFormula('SUBTOTAL(109,A2:A3)', ctx).error, /SUBTOTAL\(109\)/);
+});
+
+test('recalcWorkbook: SUBTOTAL of a total leaves out the section subtotals inside its range', () => {
+  const spec = {
+    sheets: [sheetOf('내역서', {
+      H1: { f: 'SUBTOTAL(9,H2:H3)' }, H2: 100, H3: 50,
+      H4: { f: 'SUBTOTAL(9,H5:H5)' }, H5: 30,
+      H6: { f: 'SUBTOTAL(9,H1:H5)' },
+      H7: { f: 'ROUND(H6*F7/100,0)' }, F7: 2.23,
+    })],
+  };
+  const { values, errors } = recalcWorkbook(spec);
+  assert.deepEqual(errors, []);
+  assert.deepEqual([...values], [
+    ['내역서!H1', 150], ['내역서!H4', 30], ['내역서!H6', 180], ['내역서!H7', 4],
+  ]);
+});

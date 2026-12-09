@@ -357,6 +357,11 @@ function openBook(sheets, issues) {
           }
           return v;
         },
+        formula: (name, rr, cc) => {
+          const target = byName.get(String(name).toLowerCase());
+          const cell = target ? rawCell(target, rr, cc) : null;
+          return isRecord(cell) && typeof cell.f === 'string' ? cell.f : null;
+        },
       });
     } finally {
       depth -= 1;
@@ -823,7 +828,7 @@ function flatCoverLines(book, sheet, table) {
     const amount = numberOf(book.value(sheet, r, cols.amount));
     if (name === '' && amount === null && !book.failed(sheet, r, cols.amount)) continue;
     lines.push({
-      row: r, name, spec: book.text(sheet, r, cols.spec), remark: book.text(sheet, r, cols.remark), amount,
+      row: r, noText, name, spec: book.text(sheet, r, cols.spec), remark: book.text(sheet, r, cols.remark), amount,
     });
   }
   return lines;

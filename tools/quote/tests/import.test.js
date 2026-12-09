@@ -1075,3 +1075,71 @@ test('cowork flat: a proposal typed as a number, and a workbook that ends with t
   assert.deepEqual(ended.quote.pricing.adjust, { mode: 'none', unit: 1000000, manualTotal: null, label: '조정' });
   assert.deepEqual(ended.comparisons.at(-1), { label: '合計金額', fileWon: 5575000, calcWon: 5575000, equal: true });
 });
+
+// ---- the standard form of the Cowork skill from 2026-12-09 ------------------------------------------------------
+
+const STD_LINE = (name, spec, qtyMilli, unit, price, remark = '') => ({
+  kind: 'item', name, spec, qtyMilli, unit, price, remark,
+});
+const STD_MD = (name, people, daysMilli, price, mdRateName = '') => ({
+  kind: 'md', name, people, daysMilli, price, mdRateName, remark: '',
+});
+const STD_SHAPE = [
+  { name: '설계', spec: '', remark: '', lump: false, rows: [STD_MD('기구 설계', 2, 4000, 300000, '기본')] },
+  { name: '제작·구매 (기구)', spec: '', remark: '', lump: false, rows: [
+    { kind: 'note', text: '컨베이어 프레임 / L2,000 × W500 — 2SET (1SET 880,000원)' },
+    STD_LINE('자재비', 'SS275 각관', 2000, 'SET', 500000),
+    STD_LINE('가공비', '', 2000, 'SET', 300000),
+    STD_LINE('구매품', '레벨 풋 (1SET당 2EA × 40,000)', 2000, 'SET', 80000),
+    STD_LINE('지그 플레이트', 'AL6061', 1000, 'EA', 150000, '도장 제외'),
+  ] },
+  { name: '현장 설치·시운전', spec: '', remark: '', lump: false, rows: [
+    STD_MD('현장 설치·시운전', 2, 3000, 350000),
+    STD_LINE('운송 및 장비비', '', 1000, '식', 200000),
+  ] },
+];
+const STD_COMPARISONS = [
+  ['1. 소계', 2400000, 2400000], ['2. 소계', 1910000, 1910000], ['3. 소계', 2300000, 2300000],
+  ['직접비', 6610000, 6610000], ['안전관리비', 147000, 147403], ['관리비', 331000, 330500],
+  ['기업이윤', 661000, 661000], ['소계', 7749000, 7748903], ['合計金額', 7700000, 7700000],
+];
+const STD_ISSUES = [
+  '안전관리비: 파일이 천원 단위로 반올림해 프로그램 계산과 403원 다릅니다',
+  '관리비: 파일이 천원 단위로 반올림해 프로그램 계산과 500원 다릅니다',
+];
+
+for (const name of ['std', 'std-nocache']) {
+  test(`cowork standard form (${name}): unit lines open into their 1 SET rows once, rates from the 단가 column`, () => {
+    const result = run(cowork(name));
+    assert.equal(result.form, 'cowork-flat');
+    assert.equal(result.status, 'diff');            // only the mark-ups the file rounds to 천원
+    assert.deepEqual(result.issues, STD_ISSUES);
+    assert.deepEqual(result.unparsed, []);
+    assert.deepEqual(shape(result.quote), STD_SHAPE);
+    assert.deepEqual(result.comparisons.map((line) => [line.label, line.fileWon, line.calcWon]), STD_COMPARISONS);
+    assert.deepEqual(result.quote.pricing, {
+      mgmtRate: 5, profitRate: 10, safetyRate: 2.23, adjust: ROUND_TO_100000, detailUnit: 1000, tailRows: true,
+    });
+    const totals = computeTotals(result.quote);
+    assert.deepEqual([totals.directWon, totals.totalWon], [6610000, 7700000]);
+    assert.equal(result.quote.header.place, '귀사 공장');
+    assert.deepEqual(result.quote.notes, ['1. 본 견적은 가상 자료로 만든 시험용입니다.', '2. 부가가치세 별도']);
+    assert.deepEqual(normaliseQuote(result.quote).quote, result.quote);
+  });
+}
+
+test('cowork standard form: a unit price that is not the sum of its 1 SET rows stays one line, the rows apart', () => {
+  const raw = cowork('std');
+  setCell(sheetNamed(raw, '내역서'), 'F21', { v: 900 });
+  setCell(sheetNamed(raw, '내역서'), 'H21', { v: 1800, f: 'D21*F21' });
+  const result = run(raw);
+  assert.ok(result.issues.includes(
+    '내역서 21행 단가가 아래 1 SET 세부 금액의 합과 달라 한 줄로 들여오고 세부는 따로 두었습니다'));
+  assert.deepEqual(shape(result.quote)[1].rows.map((row) => [row.kind, row.name, row.price]), [
+    ['item', '컨베이어 프레임', 900000],
+    ['item', '지그 플레이트', 150000],
+  ]);
+  assert.deepEqual(result.unparsed.map((line) => [line.row, line.suggested, line.groupIndex, line.afterRows]), [
+    [22, 'note', 1, 1], [23, 'note', 1, 1], [24, 'note', 1, 1],
+  ]);
+});
