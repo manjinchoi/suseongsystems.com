@@ -308,29 +308,29 @@ caps = {
           [6.5, "Units", "Each station is designed as its own unit"], [13.6, "#10 Cover placement", "The cover is picked from the supply cart and placed on the pack"],
           [17.28, "Transfer · Positioning", "After one pitch, a lifter raises the pallet to locate it"], [20.23, "#20 Bolt fastening", "A 4-spindle nutrunner comes down and tightens four bolts at once"],
           [24.6, "#30 Vision inspection", "A camera passes over and checks the fastening"], [28.5, "1 CYCLE", "All three stations move together on the same takt"],
-          [31.55, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]],
+          [31.55, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]],
  "belt": [[0, "CONCEPT FILM 02", "Belt conveyor drive & take-up"], [3.1, "Layout", "A belt section links two roller conveyors"],
           [6.3, "Units", "The drive and the take-up are designed as separate units"], [11.0, "Conveying", "The pass line is matched so boxes cross over without a break"],
           [14.1, "Drive", "A geared motor turns the head pulley directly"], [17.0, "Take-up", "When the belt stretches, a bolt pulls the tail pulley back to restore tension"],
-          [21.7, "Design check", "Load calculations set the motor and shaft sizes"], [25.85, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]],
+          [21.7, "Design check", "Load calculations set the motor and shaft sizes"], [25.85, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]],
  "spot": [[0, "CONCEPT FILM 03", "Rotary index spot welder"], [3.1, "Layout", "Sized for one operator working standing up"],
           [6.3, "Units", "Split into the table, the welding head and the safety devices"], [11.2, "Loading", "The operator loads and unloads parts at the front fixture"],
           [13.85, "Index", "The table turns 60° at a time to bring parts to the welding position"], [16.15, "Clamp · Weld", "The electrode comes down, clamps, then passes current to weld"],
-          [22.4, "1 CYCLE", "Welding finishes at the back while the operator loads at the front"], [26.65, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]],
+          [22.4, "1 CYCLE", "Welding finishes at the back while the operator loads at the front"], [26.65, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]],
  "retro": [[0, "CONCEPT FILM 04", "Adding a flip station to a running line"], [3.4, "Current line", "A running assembly line with an empty pitch between two stations"],
            [8.5, "Modification", "Existing equipment stays; a flip unit goes into the empty pitch"], [11.2, "Interference check", "Clearance to the next machines and working space are checked in 3D first"],
            [15.05, "Lift · Flip", "The part is lifted off the pallet and turned over 180°"], [19.1, "Lower", "The flipped part is set back down and sent to the next station"],
-           [23.7, "1 CYCLE", "The new station runs within the existing takt time"], [27.65, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]],
+           [23.7, "1 CYCLE", "The new station runs within the existing takt time"], [27.65, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]],
  "asrs": [[0, "CONCEPT FILM 05", "Mini-load AS/RS: storage & retrieval"], [3.1, "Layout", "One aisle, two rows of racks and one crane"],
           [6.5, "Units", "Split into racks, stacker crane and in/out conveyors"], [13.4, "Storage", "The fork picks up a box at the end of the infeed conveyor"],
           [15.7, "Travel · Lift", "Travel and lift move together to reach the cell"], [18.15, "Put away", "The fork extends and sets the box down in an empty cell"],
           [20.0, "Retrieval", "On the way back, the crane takes out a box for shipping"], [23.4, "1 CYCLE", "Storage and retrieval are combined in one round trip"],
-          [28.95, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]],
+          [28.95, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]],
  "loop": [[0, "CONCEPT FILM 06", "Vehicle parts loop assembly line"], [3.1, "Layout", "Six stations on one loop, with a steering or engine housing assembly as the example"],
           [6.5, "Units", "Station units stand around a loop conveyor"], [13.6, "#10 Loading · Unloading", "From one spot the operator unloads finished parts and loads a new housing and bearing"],
           [16.88, "#20 Press-fit · #30 Dispensing", "A servo press fits the bearing while sealant goes onto the joint face"], [20.56, "#40 Cover placement", "A robot picks the cover and places it on the sealant"],
           [24.24, "#50 Fastening · #60 Leak test", "Bolts are tightened in a cross pattern, then the part is checked for leaks"], [27.92, "1 CYCLE", "Ten pallets circulate in one direction through all six stations"],
-          [32.75, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning."]]}
+          [32.75, "Suseong Systems Co., Ltd.", "From the first drawing to commissioning. Tel. +82-53-586-6099"]]}
 m = re.search(r'(<script type="application/json" id="vf-caps">)(.*?)(</script>)', s, flags=re.S)
 old_caps = json.loads(m.group(2))
 assert [len(v) for v in old_caps.values()] == [len(caps[k]) for k in old_caps], 'caption rows differ'
@@ -344,6 +344,7 @@ rep('aria-label="(주)수성시스템스"', 'aria-label="Suseong Systems Co., Lt
 rep('<dt>대표이사<small>CEO</small></dt><dd>강욱환</dd>', '<dt>CEO</dt><dd>KANG Uk-hwan</dd>')
 rep('<dt>사업자등록번호<small>BIZ REG. NO.</small></dt>', '<dt>Business reg. no.</dt>')
 rep('<dt>대표번호<small>TEL</small></dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd>')
+rep('<dt>회사 전화<small>OFFICE</small></dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
 rep('<dt>사업분야<small>BUSINESS</small></dt><dd>기계설계 · 공장자동화설비 제작 · 설치 · 개조</dd>',
     '<dt>Business</dt><dd>Mechanical design · Automation equipment: build, install, modify</dd>')
 rep('<dt>본사 · 공장<small>HQ · FACTORY</small></dt><dd>대구광역시 달서구 호림동 3-9</dd>',
@@ -367,6 +368,8 @@ rep('도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다.
 rep('<p class="who">담당 <b>최만진</b> 전무이사</p>', '<p class="who">Contact: <b>CHOI Man-jin</b>, Executive Director</p>')
 rep('<dt>대표번호</dt><dd><a class="big" id="tel-1" href="tel:01062687881">010-6268-7881</a><button type="button" class="chip" data-copy="010-6268-7881" data-target="tel-1">복사</button>',
     '<dt>Phone</dt><dd><a class="big" id="tel-1" href="tel:+821062687881">+82-10-6268-7881</a><button type="button" class="chip" data-copy="+82-10-6268-7881" data-target="tel-1">Copy</button>')
+rep('<dt>회사 전화</dt><dd><a class="big" id="tel-2" href="tel:0535866099">053-586-6099</a><button type="button" class="chip" data-copy="053-586-6099" data-target="tel-2">복사</button>',
+    '<dt>Office</dt><dd><a class="big" id="tel-2" href="tel:+82535866099">+82-53-586-6099</a><button type="button" class="chip" data-copy="+82-53-586-6099" data-target="tel-2">Copy</button>')
 rep('<dt>이메일</dt><dd><a class="big" id="mail-1"', '<dt>E-mail</dt><dd><a class="big" id="mail-1"')
 rep('<dt>보조 이메일</dt>', '<dt>Alt. e-mail</dt>')
 rep('>복사</button>', '>Copy</button>')
@@ -386,9 +389,10 @@ rep('<dt>상호</dt><dd>주식회사 수성시스템스</dd>', '<dt>Company</dt>
 rep('<dt>대표이사</dt><dd>강욱환</dd>', '<dt>CEO</dt><dd>KANG Uk-hwan</dd>')
 rep('<dt>사업자등록번호</dt>', '<dt>Business reg. no.</dt>')
 rep('<dt>대표번호</dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd>')
+rep('<dt>회사 전화</dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
 rep('<dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd>', '<dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd>')
 rep('<dt>이메일</dt>', '<dt>E-mail</dt>')
-rep('<dd class="mono">SS-WEB-001 · 08</dd>', '<dd class="mono">SS-WEB-001-EN · 01</dd>')
+rep('<dd class="mono">SS-WEB-001 · 09</dd>', '<dd class="mono">SS-WEB-001-EN · 02</dd>')
 
 # ---------- scripts ----------
 rep("label.textContent = open ? '닫기' : '메뉴';", "label.textContent = open ? 'Close' : 'Menu';")
