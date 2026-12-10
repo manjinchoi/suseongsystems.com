@@ -26,6 +26,9 @@
 | `tools/quote/` | 견적 프로그램의 시험·확인 도구 (단위 시험, 브라우저 시험, 엑셀 재계산 확인). 프로그램 동작에는 쓰이지 않습니다 |
 | `package.json` | 견적 프로그램 단위 시험 실행용 (`npm test`). 설치할 패키지는 없습니다 |
 | `admin/` | 관리자 바로가기 https://suseongsystems.com/admin/ (아래 '관리자 바로가기') |
+| `apps/` | 업무 앱 시작 페이지 https://suseongsystems.com/apps/ (아래 '업무 앱') |
+| `apps/calc/` | 자동화 설계 계산기 https://suseongsystems.com/apps/calc/ — PC·휴대폰에 앱으로 설치, 인터넷 없이도 열림 |
+| `tools/apps/` | 업무 앱 만들기·시험 도구 (계산기 옮기기 스크립트, 아이콘 만들기, 브라우저 시험). 앱 동작에는 쓰이지 않습니다 |
 
 ## 설계 영상
 
@@ -78,6 +81,19 @@
 - 이 저장소와 GitHub Pages는 공개라서, 이 페이지나 저장소에 명단·연락처·단가 같은 자료를 직접 넣으면 누구나 볼 수 있습니다. 링크만 둡니다.
 - 시트의 공유 범위를 '링크가 있는 모든 사용자'로 바꾸지 않습니다. 바꾸면 이 페이지의 링크로 누구나 열 수 있습니다.
 - 검색엔진 등록 제외(`noindex, nofollow`)이며 홈페이지 메뉴·`sitemap.xml`·`robots.txt`에 넣지 않습니다. 보안 정책은 같은 사이트의 스타일·글꼴·그림만 허용합니다(스크립트 없음).
+
+## 업무 앱 (apps/)
+
+직원이 브라우저로 열거나 PC·휴대폰에 앱(PWA)으로 설치해 쓰는 사내 도구입니다. 시작 페이지(`apps/index.html`)에서 계산기와 견적 작성 프로그램으로 가고, 설치 방법을 안내합니다.
+
+- 자동화 설계 계산기(`apps/calc/`): 실린더·서보·볼스크류/LM 수명·진공패드·컨베이어·반송 속도·C/T·리프터·처짐·쇼크업소버·공기 소비량·볼트·로봇 손목 13개 항목. 입력값은 그 기기의 브라우저(localStorage, `dc.`로 시작하는 키)에만 저장되고 아무 데도 보내지 않습니다. 계산서는 복사하거나 TXT로 내려받습니다.
+- 원본은 Claude 아티팩트 '자동화 설계 계산기'(소유자 계정)입니다. 계산식·화면을 고칠 때는 아티팩트를 고친 뒤 그 HTML을 받아 `python3 -I tools/apps/port_calc.py <원본.html>`을 실행하면 `index.html`·`calc.css`·`calc.js`가 다시 만들어집니다. 스크립트가 바꾸는 것: 외부 글꼴 → 같은 사이트 글꼴, 인라인 스타일 → `data-*` 속성, Claude 전용 저장·데스크톱 기능 → 브라우저 다운로드·'앱으로 설치' 단추·오프라인 사본. 원본이 달라져 바꿀 자리를 못 찾으면 스크립트가 멈춥니다.
+- 설치·오프라인: `manifest.json`(앱 이름·아이콘), `sw.js`(오프라인 사본). 화면 파일(HTML·CSS·JS)은 인터넷이 되면 늘 새로 받으므로 고친 뒤 따로 할 일이 없습니다. 글꼴·아이콘을 바꿀 때만 `sw.js`의 `CACHE` 이름 숫자를 올립니다.
+- 아이콘: `node tools/apps/make_icons.cjs`가 `apps/calc/icons/`를 만듭니다(계산기 아티팩트의 앱 아이콘과 같은 도안).
+- 글꼴: 한글은 `/fonts/`의 Pretendard, 숫자·제목은 `apps/calc/fonts/`의 Barlow Semi Condensed(SIL OFL). 출처·sha256은 그 폴더의 `README.md`.
+- 견적 프로그램과 같은 원칙: 외부 주소 없음(`default-src 'none'`, 같은 사이트 파일만), 검색엔진 등록 제외(`noindex`), 홈페이지 메뉴·`sitemap.xml`·`robots.txt`에 넣지 않음. 저장소와 사이트가 공개이므로 고객·단가·도면 자료는 넣지 않습니다.
+- 시험: `node tools/apps/e2e/calc.cjs` (Playwright와 Chromium 필요). 화면 사진은 `tools/apps/out/`에 저장됩니다(저장소에 넣지 않음).
+- `main` 브랜치에 합쳐야 https://suseongsystems.com/apps/ 에 게시됩니다.
 
 ## 도메인 연결 (가비아 DNS)
 

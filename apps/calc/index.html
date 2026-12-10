@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b2128" media="(prefers-color-scheme: dark)">
+<title>자동화 설계 계산기 | 수성시스템스</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="설계 계산기">
+<link rel="preload" href="fonts/barlow-semi-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="calc.css">
+</head>
+<body>
+<!-- 이 파일은 tools/apps/port_calc.py가 Claude 아티팩트 원본에서 만듭니다. 고칠 때는 원본을 고친 뒤 스크립트를 다시 실행하세요. -->
+<header class="top">
+  <div class="tb"><h1>자동화 설계 계산기</h1><span class="meta">단위 SI, 괄호는 kgf</span></div>
+  <div class="app" id="app"></div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="계산 항목"></nav>
+  <select class="tabsel" id="tabsel" aria-label="계산 항목"></select>
+</header>
+<main class="work">
+  <section class="form" id="form" aria-label="입력값"></section>
+  <aside class="out">
+    <div class="hero" id="hero"></div>
+    <div class="blk" id="meters"></div>
+    <div class="blk fig" id="fig" hidden><svg role="img" aria-label="속도와 토크 선도"></svg></div>
+    <dl class="blk kv" id="kv"></dl>
+    <div class="blk safe" id="safe" hidden></div>
+    <div class="blk sheet" id="sheet"></div>
+    <div class="blk acts">
+      <button class="btn pri" id="copy" type="button">계산서 복사</button>
+      <button class="btn" id="save" type="button" hidden>TXT 저장</button>
+      <button class="btn" id="xfer" type="button" hidden></button>
+      <button class="btn" id="reset" type="button">예시값으로</button>
+      <button class="btn" id="undo" type="button" hidden>되돌리기</button>
+      <span class="msg" id="msg" role="status"></span>
+    </div>
+  </aside>
+</main>
+<script src="calc.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "id": "/apps/calc/",
+  "name": "자동화 설계 계산기",
+  "short_name": "설계 계산기",
+  "description": "실린더·서보·수명·진공패드·컨베이어·반송 속도·C/T·리프터·처짐·쇼크업소버·공기·볼트·로봇 손목 설계 계산 (수성시스템스 사내용)",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/apps/calc/",
+  "scope": "/apps/calc/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1b2128",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
