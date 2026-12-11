@@ -1,0 +1,53 @@
+# 수성시스템스 (Suseong Systems Co., Ltd.)
+
+> 주식회사 수성시스템스는 대구에 본사와 제작 공장을 둔 기계설계·공장자동화 설비 전문 기업입니다. 고객의 제품 도면과 생산 계획에서 출발해 공정을 나누고, 설비를 설계·제작해 현장 시운전까지 마칩니다. 납품한 설비의 개조와 증설도 이어서 맡습니다.
+
+> Suseong Systems Co., Ltd. is a mechanical design and factory automation company with its head office and fabrication shop in Daegu, Korea. We start from your product drawings and production plan, split the work into stations, design and build the equipment, and finish with commissioning on site. After delivery we stay on for modifications and expansions.
+
+- 홈페이지 / Home: https://suseongsystems.com/ · https://suseongsystems.com/en/
+
+## 한국어
+
+수성시스템스는 자동차·이차전지·소재 공장의 조립, 반송, 가공 설비를 설계하고 대구 공장에서 제작해 고객 현장에 설치합니다. 가동 중인 라인의 개조와 증설도 맡습니다.
+
+### 사업분야
+- [조립 자동화 라인](https://suseongsystems.com/business/assembly-lines/): 너트런너 자동체결, 실란트 도포, 기밀검사, 비전 검사를 공정 순서대로 묶은 인라인 조립 설비입니다. 목표 C/T에 맞춰 공정을 나누고, 자동화 수준별 비교안을 함께 제시합니다.
+- [반송·물류 설비](https://suseongsystems.com/business/conveying/): 체인·롤러·파워롤러 컨베이어와 리프터, 턴테이블, 스태커 크레인 자동창고로 공정 사이의 이동을 설계합니다. 모터 용량과 체인 규격은 부하 계산으로 정합니다.
+- [가공·전용 설비](https://suseongsystems.com/business/machining-special/): 가공기와 칩 배출, 집진, 이송 장치를 하나로 묶은 가공 라인과, 중량물을 회전·승강시키는 포지셔너 같은 전용기를 만듭니다.
+- [로봇·비전 셀](https://suseongsystems.com/business/robot-vision/): 로봇과 비전을 조합해 취출, 적재, 체결, 부착 작업을 자동화합니다. 볼트 해체처럼 대상 형상이 일정하지 않은 작업도 컨셉 단계부터 함께 검토합니다.
+- [설비 개조·증설](https://suseongsystems.com/business/retrofit/): 가동 중인 라인에 공정을 추가하거나 설비를 옮기고 바꿉니다. 라인 정지 시간을 줄이도록 작업 순서와 일정을 먼저 협의합니다.
+- [해외 설치·시운전](https://suseongsystems.com/business/overseas/): 해외 공장 설치와 현장 트러블슈팅 경험이 있습니다. 국내에서 제작해 보낼 범위와 현지에서 제작할 범위를 나눠 견적합니다.
+
+### 자주 묻는 질문
+- [자주 묻는 질문](https://suseongsystems.com/faq/)
+
+### 견적·기술 문의
+- 담당 최만진 전무이사
+- 대표번호: 010-6268-7881
+- 회사 전화: 053-586-6099
+- 이메일: mjchoi@suseongsystems.com
+- 보조 이메일: suseong0701@naver.com
+- 대구광역시 달서구 호림동 3-9
+
+## English
+
+Suseong Systems designs assembly, conveying and machining equipment for automotive, battery and materials plants, builds it in our factory in Daegu, Korea, and installs it at your site. We also modify and expand lines that are already running.
+
+### Services
+- [Automated assembly lines](https://suseongsystems.com/en/business/assembly-lines/): Inline assembly equipment that links automatic nutrunner fastening, sealant dispensing, leak testing and vision inspection in process order. We split stations to meet the target cycle time and show options by level of automation.
+- [Conveying & material handling](https://suseongsystems.com/en/business/conveying/): Chain, roller and powered-roller conveyors, lifters, turntables and stacker-crane AS/RS that move parts between processes. Motor sizes and chain specifications come from load calculations.
+- [Machining & special-purpose machines](https://suseongsystems.com/en/business/machining-special/): Machining lines that combine machine tools with chip removal, dust collection and transfer, and special-purpose machines such as positioners that rotate and lift heavy parts.
+- [Robot & vision cells](https://suseongsystems.com/en/business/robot-vision/): Robots and vision automate picking, loading, fastening and attaching. Tasks with irregular parts, such as bolt removal, are worked out with you from the concept stage.
+- [Modification & expansion](https://suseongsystems.com/en/business/retrofit/): We add processes to running lines and relocate or replace equipment. Work sequence and schedule are agreed first to keep line downtime short.
+- [Overseas installation & commissioning](https://suseongsystems.com/en/business/overseas/): We have installed equipment and handled field troubleshooting at overseas plants. We quote what is built in Korea and shipped separately from what is fabricated locally.
+
+### FAQ
+- [Frequently asked questions](https://suseongsystems.com/en/faq/)
+
+### Quote & technical inquiry
+- Contact: CHOI Man-jin, Executive Director
+- Phone: +82-10-6268-7881
+- Office: +82-53-586-6099
+- E-mail: mjchoi@suseongsystems.com
+- Alt. e-mail: suseong0701@naver.com
+- 3-9 Horim-dong, Dalseo-gu, Daegu, Republic of Korea

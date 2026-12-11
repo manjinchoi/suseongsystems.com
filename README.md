@@ -2,7 +2,7 @@
 
 주식회사 수성시스템스 회사소개 홈페이지 — https://suseongsystems.com
 
-정적 사이트(HTML 한 장)이며 GitHub Pages로 게시합니다. 빌드 과정이 없어서 `main` 브랜치에 올린 파일이 그대로 공개됩니다.
+정적 사이트(홈페이지 한 장과 사업분야·FAQ 페이지)이며 GitHub Pages로 게시합니다. 빌드 과정이 없어서 `main` 브랜치에 올린 파일이 그대로 공개됩니다.
 
 ## 구성
 
@@ -11,6 +11,10 @@
 | `index.html` | 홈페이지 본문 (3D 라인 애니메이션, 수행 실적 3D 뷰어, 설계 영상 재생기 포함) |
 | `en/index.html` | 영문 페이지 https://suseongsystems.com/en/ — `tools/make_en.py`가 `index.html`에서 만듭니다 |
 | `tools/make_en.py` | 한국어 문장을 영어로 바꿔 `en/index.html`을 만드는 스크립트 (번역표 포함) |
+| `business/<분야>/`, `faq/` | 사업분야 6개 페이지와 자주 묻는 질문 페이지, 영문은 `en/business/<분야>/`, `en/faq/` — `tools/make_pages.py`가 만듭니다 (아래 '사업분야·FAQ 페이지') |
+| `tools/make_pages.py` | 홈페이지 두 장에서 문장을 읽어 사업분야·FAQ 페이지(한·영), `sitemap.xml`, `llms.txt`를 만드는 스크립트 |
+| `css/page.css` | 사업분야·FAQ 페이지 공용 스타일 (홈페이지와 같은 디자인 시스템) |
+| `llms.txt` | AI 검색·비서용 회사 요약과 페이지 목록 (`tools/make_pages.py`가 만듭니다) |
 | `vid/` | 설계 영상(MP4, 1280×720, 소리 없음)과 포스터·목록 썸네일(WebP) |
 | `img/` | 제작·셋업 현장 사진(WebP). `shop-NN.webp`(크게 보기용, 가로 1400px)과 `shop-NN-s.webp`(목록용, 가로 700px) |
 | `fonts/` | Pretendard 서브셋 (SIL OFL, 회사 디자인 시스템) |
@@ -52,6 +56,16 @@
 - 영문 페이지에만 있는 것: 영문 워드마크 로고(`#ss-logo-en`), '주요 고객사' 자리의 진출 지역(Where we work), 문의 자료 목록의 'Plant location', 구글 지도 링크
 - 두 페이지는 `hreflang`으로 서로 연결되어 있고, 머리말 메뉴의 `EN` / `KO`로 오갑니다.
 
+## 사업분야·FAQ 페이지 (business/, faq/)
+
+AI 검색과 검색엔진이 질문에 맞는 페이지를 골라 인용하도록 사업분야마다 한 장씩, 자주 묻는 질문을 한 장으로 나눈 페이지입니다.
+
+- 직접 고치지 않습니다. 홈페이지(`index.html`)를 고친 뒤 `python3 tools/make_en.py`, 이어서 `python3 tools/make_pages.py`를 실행하면 사업분야 6개·FAQ 페이지(한·영), `sitemap.xml`, `llms.txt`가 다시 만들어집니다.
+- 사업분야 설명·태그, 수행 실적, 설계 영상, 현장 사진 설명, 일하는 방식, 문의처는 홈페이지 두 장에서 그대로 읽어 옵니다. 페이지 제목, FAQ 질문, 몇 가지 이름표만 스크립트 안에 있습니다. FAQ 답도 홈페이지 문장으로 만들므로, 홈페이지에 없는 사실은 들어가지 않습니다.
+- 수행 실적은 홈페이지의 '분류'로, 설계 영상은 영상 목록의 분류(`data-cat`)로 각 분야에 붙습니다. 해외 설치·시운전 페이지에는 현장이 국내가 아닌 실적이 붙습니다. 현장 사진은 스크립트의 `SERVICES` 목록에서 고릅니다.
+- 홈페이지 사업분야 카드의 '자세히 보기'와 하단 메뉴·모바일 메뉴의 '자주 묻는 질문'이 이 페이지들로 연결됩니다.
+- 스크립트를 쓰지 않는 정적 페이지입니다(모바일 메뉴는 `<details>`). 글꼴은 홈페이지와 같은 Pretendard 서브셋을 씁니다. 새 문장에 서브셋에 없는 글자가 생기면 그 글자만 기본 글꼴로 보이니, 문장을 바꾼 뒤 확인합니다.
+
 ## 견적 프로그램 (quote/)
 
 직원이 견적서(견적갑·내역서)를 작성하고, 점검을 거쳐 확정자가 확정(R0)·개정(R1, R2 …)하고, 고객 제출용 엑셀·PDF와 내부용 원가계산서를 만드는 프로그램입니다. 브라우저 안에서만 동작하는 정적 페이지이며 빌드 과정이 없습니다.
@@ -90,5 +104,7 @@
 ## 검색엔진 등록
 
 - `index.html`의 `<head>` 안에 네이버 서치어드바이저 소유확인 태그(`<meta name="naver-site-verification" …>`)가 들어 있습니다. 지우면 소유확인이 풀리므로, `index.html`을 새로 만들 때도 이 줄은 그대로 둡니다.
-- 사이트맵: https://suseongsystems.com/sitemap.xml — 한국어·영문 두 주소가 들어 있습니다. 내용을 크게 바꾸면 `lastmod` 날짜도 고칩니다.
+- 사이트맵: https://suseongsystems.com/sitemap.xml — 홈·사업분야 6개·FAQ의 한국어·영문 주소 16개가 들어 있습니다. `tools/make_pages.py`가 만들므로 직접 고치지 않고, 날짜는 스크립트 위쪽의 `LASTMOD`로 바꿉니다.
+- 구조화 데이터: 홈페이지 두 장에 회사 정보(Organization: 대표번호·회사 전화·설립일·서비스 지역·사업분야 페이지), 사업분야 페이지에 Service·BreadcrumbList, FAQ 페이지에 FAQPage가 들어 있습니다. 영문 쪽 회사 정보는 `tools/make_en.py`의 `ld`에서 고칩니다.
+- `llms.txt`: AI 비서가 읽기 쉬운 회사 요약과 페이지 목록입니다. `tools/make_pages.py`가 만듭니다.
 - 해외 검색용으로 구글 서치콘솔과 빙 웹마스터도구에도 사이트맵을 제출합니다. 구글 서치콘솔 소유확인 태그(`<meta name="google-site-verification" …>`)도 `index.html`의 `<head>`에 있으니 지우지 않습니다. 영문 페이지에는 네이버·구글 소유확인 태그를 넣지 않습니다(`tools/make_en.py`가 빼 줍니다).
