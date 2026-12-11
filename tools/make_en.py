@@ -47,14 +47,14 @@ ld = {
     "@context": "https://schema.org", "@type": "Organization", "@id": "https://suseongsystems.com/#org",
     "name": "Suseong Systems Co., Ltd.", "alternateName": ["주식회사 수성시스템스", "Suseong Systems"],
     "url": "https://suseongsystems.com/en/", "logo": "https://suseongsystems.com/logo.png",
-    "email": "mjchoi@suseongsystems.com", "telephone": "+82-10-6268-7881", "taxID": "481-87-03866",
+    "email": "mjchoi@suseongsystems.com", "telephone": "+82-53-586-6099", "taxID": "481-87-03866",
     "foundingDate": "2025-07",
     "address": {"@type": "PostalAddress", "streetAddress": "3-9 Horim-dong", "addressLocality": "Dalseo-gu",
                 "addressRegion": "Daegu", "addressCountry": "KR"},
     "contactPoint": [
-        {"@type": "ContactPoint", "contactType": "sales", "name": "Quote & technical inquiry (main phone)",
-         "telephone": "+82-10-6268-7881", "email": "mjchoi@suseongsystems.com", "availableLanguage": ["Korean", "English"]},
-        {"@type": "ContactPoint", "contactType": "customer service", "name": "Office", "telephone": "+82-53-586-6099"}],
+        {"@type": "ContactPoint", "contactType": "sales", "name": "Main phone (quote & technical inquiry)",
+         "telephone": "+82-53-586-6099", "email": "mjchoi@suseongsystems.com", "availableLanguage": ["Korean", "English"]},
+        {"@type": "ContactPoint", "contactType": "sales", "name": "Mobile", "telephone": "+82-10-6268-7881"}],
     "areaServed": ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"],
     "knowsAbout": ["factory automation", "assembly line", "conveyor system", "battery module assembly",
                    "machining and special-purpose machines", "robot and vision cells",
@@ -383,10 +383,10 @@ rep('<h2 id="contact-h">견적·기술 문의</h2>', '<h2 id="contact-h">Quote &
 rep('도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다.',
     'Send us drawings or a specification and we will review them and get back to you. Inquiries in English are welcome; we are on Korea Standard Time (UTC+9).')
 rep('<p class="who">담당 <b>최만진</b> 전무이사</p>', '<p class="who">Contact: <b>CHOI Man-jin</b>, Executive Director</p>')
-rep('<dt>대표번호</dt><dd><a class="big" id="tel-1" href="tel:01062687881">010-6268-7881</a><button type="button" class="chip" data-copy="010-6268-7881" data-target="tel-1">복사</button>',
-    '<dt>Phone</dt><dd><a class="big" id="tel-1" href="tel:+821062687881">+82-10-6268-7881</a><button type="button" class="chip" data-copy="+82-10-6268-7881" data-target="tel-1">Copy</button>')
-rep('<dt>회사 전화</dt><dd><a class="big" id="tel-2" href="tel:0535866099">053-586-6099</a><button type="button" class="chip" data-copy="053-586-6099" data-target="tel-2">복사</button>',
-    '<dt>Office</dt><dd><a class="big" id="tel-2" href="tel:+82535866099">+82-53-586-6099</a><button type="button" class="chip" data-copy="+82-53-586-6099" data-target="tel-2">Copy</button>')
+rep('<dt>대표번호</dt><dd><a class="big" id="tel-1" href="tel:0535866099">053-586-6099</a><button type="button" class="chip" data-copy="053-586-6099" data-target="tel-1">복사</button>',
+    '<dt>Phone</dt><dd><a class="big" id="tel-1" href="tel:+82535866099">+82-53-586-6099</a><button type="button" class="chip" data-copy="+82-53-586-6099" data-target="tel-1">Copy</button>')
+rep('<dt>휴대폰</dt><dd><a class="big sub" id="tel-2" href="tel:01062687881">010-6268-7881</a><button type="button" class="chip" data-copy="010-6268-7881" data-target="tel-2">복사</button>',
+    '<dt>Mobile</dt><dd><a class="big sub" id="tel-2" href="tel:+821062687881">+82-10-6268-7881</a><button type="button" class="chip" data-copy="+82-10-6268-7881" data-target="tel-2">Copy</button>')
 rep('<dt>이메일</dt><dd><a class="big" id="mail-1"', '<dt>E-mail</dt><dd><a class="big" id="mail-1"')
 rep('<dt>보조 이메일</dt>', '<dt>Alt. e-mail</dt>')
 rep('>복사</button>', '>Copy</button>')
@@ -409,7 +409,7 @@ rep('<dt>대표번호</dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><
 rep('<dt>회사 전화</dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
 rep('<dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd>', '<dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd>')
 rep('<dt>이메일</dt>', '<dt>E-mail</dt>')
-rep('<dd class="mono">SS-WEB-001 · 10</dd>', '<dd class="mono">SS-WEB-001-EN · 03</dd>')
+rep('<dd class="mono">SS-WEB-001 · 11</dd>', '<dd class="mono">SS-WEB-001-EN · 04</dd>')
 rep('<a href="/faq/">자주 묻는 질문</a>', '<a href="/en/faq/">FAQ</a>', count=2)
 
 # ---------- scripts ----------

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = 'https://suseongsystems.com'
 DATE = '2026.12.12'        # shown in each page's title block
 LASTMOD = '2026-12-12'     # sitemap
+PAGE_REV = '02'            # revision shown in the sub pages' title blocks
 AREAS = ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"]
 
 # slug, the home card's data-render key, the home photos to show (shop-NN)
@@ -40,7 +41,7 @@ def one(pattern, text, what, flags=re.S):
 
 def plain(fragment):
     """HTML fragment -> plain text (for JSON-LD, meta tags and llms.txt)."""
-    t = re.sub(r'<br\s*/?>', ' ', fragment)
+    t = re.sub(r'<br\s*/?>|</(?:p|li|dt|dd|h[1-6]|div)>', ' ', fragment)
     t = re.sub(r'<[^>]+>', '', t)
     return re.sub(r'\s+', ' ', html.unescape(t)).strip()
 
@@ -330,7 +331,7 @@ def service_page(lang, n, slug, key, shots):
             {"@type": "ListItem", "position": 2, "name": plain(d['business_h']), "item": url(lang, '/') + '#business'},
             {"@type": "ListItem", "position": 3, "name": name, "item": url(lang, path)}]}]}
     tags = ''.join(f'<li>{t}</li>' for t in card['tags'])
-    dwg = f"{l['dwg']}-1{n:02d}{'-EN' if lang == 'en' else ''} · 01"
+    dwg = f"{l['dwg']}-1{n:02d}{'-EN' if lang == 'en' else ''} · {PAGE_REV}"
     s = head(lang, path, l['title'](name), l['desc'](plain(card['desc'])), ld) + header(lang, path)
     s += f'''<main id="top">
   <section class="page-head deep" aria-labelledby="page-h">
@@ -501,7 +502,7 @@ def faq_page(lang):
         {"@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": l['home'], "item": url(lang, '/')},
             {"@type": "ListItem", "position": 2, "name": l['faq_h1'], "item": url(lang, path)}]}]}
-    dwg = f"{l['dwg']}-201{'-EN' if lang == 'en' else ''} · 01"
+    dwg = f"{l['dwg']}-201{'-EN' if lang == 'en' else ''} · {PAGE_REV}"
     qa = ''.join(f'<article class="qa"><h2 id="q{i}">{q}</h2><div class="a">{a}</div></article>' for i, (q, a) in enumerate(items, 1))
     s = head(lang, path, l['faq_title'], l['faq_desc'], ld) + header(lang, path, current='faq')
     s += f'''<main id="top">
