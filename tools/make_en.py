@@ -44,15 +44,25 @@ rep('<meta property="og:url" content="https://suseongsystems.com/">', '<meta pro
 rep('content="수성시스템스 — 6공정 조립라인 3D 예시 모델"', 'content="Suseong Systems — 3D example model of a six-station assembly line"')
 ld_old = re.search(r'<script type="application/ld\+json">.*?</script>', s).group(0)
 ld = {
-    "@context": "https://schema.org", "@type": "Organization",
-    "name": "Suseong Systems Co., Ltd.", "alternateName": "주식회사 수성시스템스",
+    "@context": "https://schema.org", "@type": "Organization", "@id": "https://suseongsystems.com/#org",
+    "name": "Suseong Systems Co., Ltd.", "alternateName": ["주식회사 수성시스템스", "Suseong Systems"],
     "url": "https://suseongsystems.com/en/", "logo": "https://suseongsystems.com/logo.png",
     "email": "mjchoi@suseongsystems.com", "telephone": "+82-10-6268-7881", "taxID": "481-87-03866",
+    "foundingDate": "2025-07",
     "address": {"@type": "PostalAddress", "streetAddress": "3-9 Horim-dong", "addressLocality": "Dalseo-gu",
                 "addressRegion": "Daegu", "addressCountry": "KR"},
+    "contactPoint": [
+        {"@type": "ContactPoint", "contactType": "sales", "name": "Quote & technical inquiry (main phone)",
+         "telephone": "+82-10-6268-7881", "email": "mjchoi@suseongsystems.com", "availableLanguage": ["Korean", "English"]},
+        {"@type": "ContactPoint", "contactType": "customer service", "name": "Office", "telephone": "+82-53-586-6099"}],
     "areaServed": ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"],
     "knowsAbout": ["factory automation", "assembly line", "conveyor system", "battery module assembly",
-                   "equipment modification", "equipment installation and commissioning"]}
+                   "machining and special-purpose machines", "robot and vision cells",
+                   "equipment modification", "equipment installation and commissioning"],
+    "makesOffer": [{"@type": "Offer", "itemOffered": {"@type": "Service", "name": name, "url": "https://suseongsystems.com/en/business/" + slug + "/"}}
+                   for slug, name in [("assembly-lines", "Automated assembly lines"), ("conveying", "Conveying & material handling"),
+                                      ("machining-special", "Machining & special-purpose machines"), ("robot-vision", "Robot & vision cells"),
+                                      ("retrofit", "Modification & expansion"), ("overseas", "Overseas installation & commissioning")]]}
 s = s.replace(ld_old, '<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False) + '</script>')
 
 # ---------- styles only the English page needs: English wordmark, service regions ----------
@@ -160,6 +170,13 @@ rep('<h3>해외 설치·시운전</h3>', '<h3>Overseas installation &amp; commis
 rep('해외 공장 설치와 현장 트러블슈팅 경험이 있습니다. 국내에서 제작해 보낼 범위와 현지에서 제작할 범위를 나눠 견적합니다.',
     'We have installed equipment and handled field troubleshooting at overseas plants. We quote what is built in Korea and shipped separately from what is fabricated locally.')
 rep('<li>인도 현장</li><li>국내·현지 제작 분리 견적</li>', '<li>Field work in India</li><li>Split quotes: Korea / local fabrication</li>')
+# links from the service cards to the service pages (tools/make_pages.py builds them)
+rep('href="/business/', 'href="/en/business/', count=6)
+rep('>자세히 보기 →</a>', '>Details →</a>', count=6)
+for ko, en in [('조립 자동화 라인', 'Automated assembly lines'), ('반송·물류 설비', 'Conveying &amp; material handling'),
+               ('가공·전용 설비', 'Machining &amp; special-purpose machines'), ('로봇·비전 셀', 'Robot &amp; vision cells'),
+               ('설비 개조·증설', 'Modification &amp; expansion'), ('해외 설치·시운전', 'Overseas installation &amp; commissioning')]:
+    rep(f'aria-label="{ko} 자세히 보기"', f'aria-label="{en}: details"')
 
 # ---------- process ----------
 rep('<h2 id="process-h">일하는 방식</h2>', '<h2 id="process-h">How we work</h2>')
@@ -392,7 +409,8 @@ rep('<dt>대표번호</dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><
 rep('<dt>회사 전화</dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
 rep('<dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd>', '<dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd>')
 rep('<dt>이메일</dt>', '<dt>E-mail</dt>')
-rep('<dd class="mono">SS-WEB-001 · 09</dd>', '<dd class="mono">SS-WEB-001-EN · 02</dd>')
+rep('<dd class="mono">SS-WEB-001 · 10</dd>', '<dd class="mono">SS-WEB-001-EN · 03</dd>')
+rep('<a href="/faq/">자주 묻는 질문</a>', '<a href="/en/faq/">FAQ</a>', count=2)
 
 # ---------- scripts ----------
 rep("label.textContent = open ? '닫기' : '메뉴';", "label.textContent = open ? 'Close' : 'Menu';")

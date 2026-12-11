@@ -25,7 +25,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "Suseong Systems Co., Ltd.", "alternateName": "주식회사 수성시스템스", "url": "https://suseongsystems.com/en/", "logo": "https://suseongsystems.com/logo.png", "email": "mjchoi@suseongsystems.com", "telephone": "+82-10-6268-7881", "taxID": "481-87-03866", "address": {"@type": "PostalAddress", "streetAddress": "3-9 Horim-dong", "addressLocality": "Dalseo-gu", "addressRegion": "Daegu", "addressCountry": "KR"}, "areaServed": ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"], "knowsAbout": ["factory automation", "assembly line", "conveyor system", "battery module assembly", "equipment modification", "equipment installation and commissioning"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "@id": "https://suseongsystems.com/#org", "name": "Suseong Systems Co., Ltd.", "alternateName": ["주식회사 수성시스템스", "Suseong Systems"], "url": "https://suseongsystems.com/en/", "logo": "https://suseongsystems.com/logo.png", "email": "mjchoi@suseongsystems.com", "telephone": "+82-10-6268-7881", "taxID": "481-87-03866", "foundingDate": "2025-07", "address": {"@type": "PostalAddress", "streetAddress": "3-9 Horim-dong", "addressLocality": "Dalseo-gu", "addressRegion": "Daegu", "addressCountry": "KR"}, "contactPoint": [{"@type": "ContactPoint", "contactType": "sales", "name": "Quote & technical inquiry (main phone)", "telephone": "+82-10-6268-7881", "email": "mjchoi@suseongsystems.com", "availableLanguage": ["Korean", "English"]}, {"@type": "ContactPoint", "contactType": "customer service", "name": "Office", "telephone": "+82-53-586-6099"}], "areaServed": ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"], "knowsAbout": ["factory automation", "assembly line", "conveyor system", "battery module assembly", "machining and special-purpose machines", "robot and vision cells", "equipment modification", "equipment installation and commissioning"], "makesOffer": [{"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Automated assembly lines", "url": "https://suseongsystems.com/en/business/assembly-lines/"}}, {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Conveying & material handling", "url": "https://suseongsystems.com/en/business/conveying/"}}, {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Machining & special-purpose machines", "url": "https://suseongsystems.com/en/business/machining-special/"}}, {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Robot & vision cells", "url": "https://suseongsystems.com/en/business/robot-vision/"}}, {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Modification & expansion", "url": "https://suseongsystems.com/en/business/retrofit/"}}, {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Overseas installation & commissioning", "url": "https://suseongsystems.com/en/business/overseas/"}}]}</script>
 <style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -252,6 +252,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
 .biz p{font-size:.96875rem;line-height:1.75;color:var(--ink-muted)}
 .tags{list-style:none;display:flex;flex-wrap:wrap;gap:4px;margin:auto 0 0;padding:8px 0 0}
 .tags li{padding:4px 8px;font-size:.75rem;font-weight:600;color:var(--ink-muted);background:var(--surface);border:1px solid var(--line);border-radius:2px}
+.biz-more{align-self:flex-start;margin-top:2px;font-size:.875rem;font-weight:700;color:var(--brand);text-decoration:none}
+.biz-more:hover{text-decoration:underline;text-underline-offset:3px}
 .ic{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .ic-y{fill:var(--brand-soft);stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
 .ic-d{fill:var(--brand-soft);stroke:var(--brand);stroke-width:1.5;stroke-dasharray:3 2.5}
@@ -585,6 +587,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#shopfloor">Shop floor</a>
       <a href="#videos">Films</a>
       <a href="#company">Location</a>
+      <a href="/en/faq/">FAQ</a>
       <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>
       <a href="#contact">Quote &amp; technical inquiry</a>
     </div>
@@ -700,6 +703,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Automated assembly lines</h3>
             <p>Inline assembly equipment that links automatic nutrunner fastening, sealant dispensing, leak testing and vision inspection in process order. We split stations to meet the target cycle time and show options by level of automation.</p>
             <ul class="tags"><li>Battery modules &amp; packs</li><li>Electrified components</li><li>Interior &amp; exterior parts</li></ul>
+            <a class="biz-more" href="/en/business/assembly-lines/" aria-label="Automated assembly lines: details">Details →</a>
           </div>
         </article>
         <article class="biz">
@@ -711,6 +715,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Conveying &amp; material handling</h3>
             <p>Chain, roller and powered-roller conveyors, lifters, turntables and stacker-crane AS/RS that move parts between processes. Motor sizes and chain specifications come from load calculations.</p>
             <ul class="tags"><li>Seat conveyors</li><li>Mini-load AS/RS</li><li>Inter-process conveyors</li></ul>
+            <a class="biz-more" href="/en/business/conveying/" aria-label="Conveying &amp; material handling: details">Details →</a>
           </div>
         </article>
         <article class="biz">
@@ -722,6 +727,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Machining &amp; special-purpose machines</h3>
             <p>Machining lines that combine machine tools with chip removal, dust collection and transfer, and special-purpose machines such as positioners that rotate and lift heavy parts.</p>
             <ul class="tags"><li>Machining &amp; transfer lines</li><li>Heavy-duty positioners</li><li>Lifting devices</li></ul>
+            <a class="biz-more" href="/en/business/machining-special/" aria-label="Machining &amp; special-purpose machines: details">Details →</a>
           </div>
         </article>
         <article class="biz">
@@ -733,6 +739,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Robot &amp; vision cells</h3>
             <p>Robots and vision automate picking, loading, fastening and attaching. Tasks with irregular parts, such as bolt removal, are worked out with you from the concept stage.</p>
             <ul class="tags"><li>Robot picking &amp; loading</li><li>Nutrunner end effectors</li><li>Vision position correction</li></ul>
+            <a class="biz-more" href="/en/business/robot-vision/" aria-label="Robot &amp; vision cells: details">Details →</a>
           </div>
         </article>
         <article class="biz">
@@ -744,6 +751,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Modification &amp; expansion</h3>
             <p>We add processes to running lines and relocate or replace equipment. Work sequence and schedule are agreed first to keep line downtime short.</p>
             <ul class="tags"><li>Conveyor modification</li><li>Added processes</li><li>Exhaust &amp; ventilation</li></ul>
+            <a class="biz-more" href="/en/business/retrofit/" aria-label="Modification &amp; expansion: details">Details →</a>
           </div>
         </article>
         <article class="biz">
@@ -755,6 +763,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
             <h3>Overseas installation &amp; commissioning</h3>
             <p>We have installed equipment and handled field troubleshooting at overseas plants. We quote what is built in Korea and shipped separately from what is fabricated locally.</p>
             <ul class="tags"><li>Field work in India</li><li>Split quotes: Korea / local fabrication</li></ul>
+            <a class="biz-more" href="/en/business/overseas/" aria-label="Overseas installation &amp; commissioning: details">Details →</a>
           </div>
         </article>
       </div>
@@ -1084,7 +1093,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="foot-top">
       <a class="brand" href="#top" aria-label="Suseong Systems, back to top"><svg class="logo logo-white" viewBox="0 0 480.39 88" aria-hidden="true" focusable="false"><use href="#ss-logo-en"/></svg></a>
       <nav class="foot-nav" aria-label="Footer menu">
-        <a href="#about">About</a><a href="#business">Services</a><a href="#process">Process</a><a href="#references">Projects</a><a href="#shopfloor">Shop floor</a><a href="#videos">Films</a><a href="#company">Location</a><a href="#contact">Get a quote</a>
+        <a href="#about">About</a><a href="#business">Services</a><a href="#process">Process</a><a href="#references">Projects</a><a href="#shopfloor">Shop floor</a><a href="#videos">Films</a><a href="#company">Location</a><a href="/en/faq/">FAQ</a><a href="#contact">Get a quote</a>
       </nav>
     </div>
     <dl class="tblock">
@@ -1095,7 +1104,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <div><dt>Office</dt><dd class="mono">+82-53-586-6099</dd></div>
       <div class="w2"><dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd></div>
       <div class="w2m"><dt>E-mail</dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
-      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001-EN · 02</dd></div>
+      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001-EN · 03</dd></div>
       <div class="w2"><dt>DATE</dt><dd class="mono">2026.12.11</dd></div>
     </dl>
     <p class="copyright">© 2026 Suseong Systems Co., Ltd. All rights reserved.</p>
