@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rzdadxooyfstueaolgug.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#002a66">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="수성 일보">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>업무 일보 | 수성시스템스</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <img src="/favicon.svg" width="28" height="28" alt="">
+  <strong>수성 업무 일보</strong>
+  <span class="who" id="who"></span>
+  <button class="link" id="btn-install" hidden>앱 설치</button>
+  <button class="link" id="btn-logout" hidden>로그아웃</button>
+</header>
+<nav class="tabs" id="tabs" hidden>
+  <button data-tab="today" class="on">오늘 일보</button>
+  <button data-tab="mine">내 기록</button>
+  <button data-tab="admin" id="tab-admin" hidden>전체 현황</button>
+</nav>
+<main id="app"><p class="muted">불러오는 중…</p></main>
+<p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
+<script type="module" src="app.js"></script>
+</body>
+</html>

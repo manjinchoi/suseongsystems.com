@@ -26,6 +26,8 @@
 | `tools/quote/` | 견적 프로그램의 시험·확인 도구 (단위 시험, 브라우저 시험, 엑셀 재계산 확인). 프로그램 동작에는 쓰이지 않습니다 |
 | `package.json` | 견적 프로그램 단위 시험 실행용 (`npm test`). 설치할 패키지는 없습니다 |
 | `admin/` | 관리자 바로가기 https://suseongsystems.com/admin/ (아래 '관리자 바로가기') |
+| `work/` | 직원 업무 일보 앱(PC·폰 설치형) https://suseongsystems.com/work/ (아래 '업무 일보') |
+| `tools/work/e2e.cjs` | 업무 일보 앱 브라우저 시험(가짜 Supabase 사용) |
 
 ## 설계 영상
 
@@ -92,3 +94,13 @@
 - `index.html`의 `<head>` 안에 네이버 서치어드바이저 소유확인 태그(`<meta name="naver-site-verification" …>`)가 들어 있습니다. 지우면 소유확인이 풀리므로, `index.html`을 새로 만들 때도 이 줄은 그대로 둡니다.
 - 사이트맵: https://suseongsystems.com/sitemap.xml — 한국어·영문 두 주소가 들어 있습니다. 내용을 크게 바꾸면 `lastmod` 날짜도 고칩니다.
 - 해외 검색용으로 구글 서치콘솔과 빙 웹마스터도구에도 사이트맵을 제출합니다. 구글 서치콘솔 소유확인 태그(`<meta name="google-site-verification" …>`)도 `index.html`의 `<head>`에 있으니 지우지 않습니다. 영문 페이지에는 네이버·구글 소유확인 태그를 넣지 않습니다(`tools/make_en.py`가 빼 줍니다).
+
+## 업무 일보
+
+https://suseongsystems.com/work/ — 직원이 하루 한 번 프로젝트별로 한 일·시간·진척률·문제를 적는 앱입니다. PC(크롬·엣지)와 폰(안드로이드·아이폰)에서 '앱 설치'로 바탕화면·홈 화면에 깔 수 있습니다(PWA).
+
+- 데이터: Supabase `suseong-app`의 `work_reports`(일보), `work_projects`(고를 수 있는 프로젝트 목록), `profiles`(이름·역할). 테이블·권한 SQL은 ERP 프로젝트 파일 `erp/002_work_reports.sql`.
+- 권한(DB 행 수준 보안): 직원은 자기 일보만 보고, 오늘·어제 것만 쓰고 고칩니다. 관리자는 전체를 봅니다. 가입하면 '승인 대기'이고 관리자가 앱의 '전체 현황'에서 승인합니다.
+- `work/sb.js`의 키는 공개(publishable) 키입니다. 비밀 키(service_role)는 절대 넣지 마세요.
+- 프로젝트 목록 추가·마감은 관리자가 Supabase에서 `work_projects`를 고칩니다(Claude에게 부탁).
+- 시험: `NODE_PATH=/opt/node22/lib/node_modules node tools/work/e2e.cjs` (가입→승인→일보 저장·고치기→전체 현황, 실제 DB에 쓰지 않음).
