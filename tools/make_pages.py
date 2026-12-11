@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = 'https://suseongsystems.com'
-DATE = '2026.12.11'        # shown in each page's title block
-LASTMOD = '2026-12-11'     # sitemap
+DATE = '2026.12.12'        # shown in each page's title block
+LASTMOD = '2026-12-12'     # sitemap
 AREAS = ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"]
 
 # slug, the home card's data-render key, the home photos to show (shop-NN)
