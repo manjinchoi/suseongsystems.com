@@ -3,3 +3,4 @@ tools/quote/out/
 *.local.json
 ~$*
 .DS_Store
+tools/work/out/

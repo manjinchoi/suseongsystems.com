@@ -1,0 +1,16 @@
+{
+  "name": "수성시스템스 업무 일보",
+  "short_name": "수성 일보",
+  "description": "수성시스템스 직원 하루 업무 일보 — 프로젝트·작업·시간·문제 보고",
+  "lang": "ko",
+  "id": "/work/",
+  "start_url": "/work/",
+  "scope": "/work/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#002a66",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
