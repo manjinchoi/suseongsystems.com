@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = 'https://suseongsystems.com'
-DATE = '2026.12.12'        # shown in each page's title block
-LASTMOD = '2026-12-12'     # sitemap
+DATE = '2026.12.14'        # shown in each page's title block
+LASTMOD = '2026-12-14'     # sitemap
 PAGE_REV = '02'            # revision shown in the sub pages' title blocks
 AREAS = ["KR", "US", "CA", "MX", "CZ", "SK", "HU", "PL", "IN", "ID", "VN", "CN", "JP"]
 
