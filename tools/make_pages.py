@@ -536,7 +536,7 @@ def faq_page(lang):
 # The form posts to a Google Apps Script web app owned by the company (Sheet ledger + private Drive folder +
 # e-mail to the person in charge). The URL goes here once the script is deployed; while it is empty the form
 # tells visitors to use e-mail instead. js/rfq.js does the sending; the script's source is not in this repo.
-RFQ_ENDPOINT = ''
+RFQ_ENDPOINT = 'https://script.google.com/macros/s/AKfycbydffAViueI4OP3-RWBjW8b2hwG5aq11pdzXphdYXyPC9YMXPfpzPSXIWZsw1dgJ7Hg/exec'
 RFQ_ACCEPT = '.pdf,.dwg,.dxf,.step,.stp,.igs,.iges,.ipt,.iam,.xlsx,.xls,.csv,.docx,.doc,.pptx,.jpg,.jpeg,.png,.zip'
 PRIVACY_DATE = {'ko': '2026년 12월 19일', 'en': '19 December 2026'}   # effective date shown on the policy
 
