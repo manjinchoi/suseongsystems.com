@@ -139,6 +139,8 @@ a{color:inherit}
 .btn svg{width:16px;height:16px}
 .btn-primary{background:var(--d-brand);color:var(--d-on-brand)}
 .btn-primary:hover{background:#8DB4EC}
+.contact-cta{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:24px}
+.contact-cta span{font-size:.875rem;color:var(--d-ink-muted)}
 .btn-ghost{border-color:var(--deep-line);color:#fff;font-weight:600}
 .btn-ghost:hover{border-color:#fff;background:rgba(255,255,255,.06)}
 .hero-facts{display:grid;margin:44px 0 0;border-top:1px solid var(--deep-line)}
@@ -548,6 +550,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
 .foot-nav{display:flex;flex-wrap:wrap;gap:8px 22px}
 .foot-nav a{font-size:.875rem;color:var(--deep-muted);text-decoration:none}
 .foot-nav a:hover{color:#fff}
+.foot-nav a.pp{color:#fff;font-weight:700}
 .tblock{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--deep-line);border-left:1px solid var(--deep-line)}
 .tblock>div{display:grid;gap:2px;align-content:start;min-width:0;padding:10px 12px 12px;border-right:1px solid var(--deep-line);border-bottom:1px solid var(--deep-line)}
 .tblock dt{font-size:.6875rem;color:var(--deep-muted)}
@@ -571,7 +574,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#references">Projects</a>
       <a href="#videos">Films</a>
       <a href="#company">Location</a>
-      <a class="nav-cta" href="#contact">Get a quote</a>
+      <a class="nav-cta" href="/en/rfq/">Request a quote</a>
       <a class="lang" href="/" hreflang="ko" lang="ko" aria-label="한국어 페이지">KO</a>
     </nav>
     <button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="mnav">
@@ -589,7 +592,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#company">Location</a>
       <a href="/en/faq/">FAQ</a>
       <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>
-      <a href="#contact">Quote &amp; technical inquiry</a>
+      <a href="/en/rfq/">Request a quote</a>
     </div>
   </nav>
 </header>
@@ -602,7 +605,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
         <h1 id="hero-h"><span class="l1">From drawing</span> <span class="l2">to commissioning.</span></h1>
         <p class="hero-lead">Suseong Systems designs assembly, conveying and machining equipment for automotive, battery and materials plants, builds it in our factory in Daegu, Korea, and installs it at your site. We also modify and expand lines that are already running.</p>
         <div class="cta">
-          <a class="btn btn-primary" href="#contact">Request a quote<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+          <a class="btn btn-primary" href="/en/rfq/">Request a quote<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
           <a class="btn btn-ghost" href="#business">See our services</a>
         </div>
         <dl class="hero-facts">
@@ -672,14 +675,14 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="wrap">
       <p class="eyebrow">ABOUT</p>
       <div class="about-grid">
-        <h2 class="statement" id="about-h">Design, build, install:<br><em>one company,</em> start to finish.</h2>
+        <h2 class="statement" id="about-h">Design, build, install:<br><em>one point of contact,</em> start to finish.</h2>
         <div class="about-text">
           <p>Suseong Systems Co., Ltd. is a mechanical design and factory automation company with its head office and fabrication shop in Daegu, Korea.</p>
           <p>We start from your product drawings and production plan, split the work into stations, design and build the equipment, and finish with commissioning on site. After delivery we stay on for modifications and expansions.</p>
         </div>
       </div>
       <ul class="strengths">
-        <li><span class="k">ONE TEAM</span><h3>One team from design to installation</h3><p>Quotation, design, fabrication and installation stay with one team. When a specification changes, it goes straight into the drawings and the machine.</p></li>
+        <li><span class="k">ONE CONTACT</span><h3>One point of contact, design to installation</h3><p>Quotation, design, fabrication and installation run through one point of contact. When a specification changes, it goes straight into the drawings and the machine.</p></li>
         <li><span class="k">FACTORY</span><h3>Our own factory in Daegu</h3><p>In the factory at our head office we make and assemble parts and run the factory acceptance test (FAT) ourselves before shipping.</p></li>
         <li><span class="k">FIELD</span><h3>Field service in Korea and abroad</h3><p>Besides customer sites in Korea, we have installed equipment and solved problems on site at overseas plants, including in India.</p></li>
       </ul>
@@ -1035,8 +1038,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
           <dl class="plate-rows">
             <div><dt>CEO</dt><dd>KANG Uk-hwan</dd></div>
             <div><dt>Business reg. no.</dt><dd class="mono">481-87-03866</dd></div>
-            <div><dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd></div>
-            <div><dt>Office</dt><dd class="mono">+82-53-586-6099</dd></div>
+            <div><dt>Phone</dt><dd class="mono">+82-53-586-6099</dd></div>
+            <div><dt>Mobile</dt><dd class="mono">+82-10-6268-7881</dd></div>
             <div><dt>Business</dt><dd>Mechanical design · Automation equipment: build, install, modify</dd></div>
             <div><dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Republic of Korea</dd></div>
             <div><dt>E-mail</dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
@@ -1063,7 +1066,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <div class="contact-main">
         <p class="eyebrow">CONTACT</p>
         <h2 id="contact-h">Quote &amp; technical inquiry</h2>
-        <p class="sec-lead">Send us drawings or a specification and we will review them and get back to you. Inquiries in English are welcome; we are on Korea Standard Time (UTC+9).</p>
+        <p class="sec-lead">Send us drawings or a specification and we will review them and get back to you. We are also glad to talk before the specification is fixed. Inquiries in English are welcome; we are on Korea Standard Time (UTC+9).</p>
+        <p class="contact-cta"><a class="btn btn-primary" href="/en/rfq/">Fill in the quote request<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><span>Attach drawings and specifications and send them in one go.</span></p>
         <p class="who">Contact: <b>CHOI Man-jin</b>, Executive Director</p>
         <dl class="reach">
           <div><dt>Phone</dt><dd><a class="big" id="tel-1" href="tel:+82535866099">+82-53-586-6099</a><button type="button" class="chip" data-copy="+82-53-586-6099" data-target="tel-1">Copy</button></dd></div>
@@ -1093,19 +1097,19 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="foot-top">
       <a class="brand" href="#top" aria-label="Suseong Systems, back to top"><svg class="logo logo-white" viewBox="0 0 480.39 88" aria-hidden="true" focusable="false"><use href="#ss-logo-en"/></svg></a>
       <nav class="foot-nav" aria-label="Footer menu">
-        <a href="#about">About</a><a href="#business">Services</a><a href="#process">Process</a><a href="#references">Projects</a><a href="#shopfloor">Shop floor</a><a href="#videos">Films</a><a href="#company">Location</a><a href="/en/faq/">FAQ</a><a href="#contact">Get a quote</a>
+        <a href="#about">About</a><a href="#business">Services</a><a href="#process">Process</a><a href="#references">Projects</a><a href="#shopfloor">Shop floor</a><a href="#videos">Films</a><a href="#company">Location</a><a href="/en/faq/">FAQ</a><a href="/en/rfq/">Request a quote</a><a class="pp" href="/en/privacy/">Privacy policy</a>
       </nav>
     </div>
     <dl class="tblock">
       <div class="w2m"><dt>Company</dt><dd>Suseong Systems Co., Ltd.</dd></div>
       <div><dt>CEO</dt><dd>KANG Uk-hwan</dd></div>
       <div><dt>Business reg. no.</dt><dd class="mono">481-87-03866</dd></div>
-      <div><dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd></div>
-      <div><dt>Office</dt><dd class="mono">+82-53-586-6099</dd></div>
+      <div><dt>Phone</dt><dd class="mono">+82-53-586-6099</dd></div>
+      <div><dt>Mobile</dt><dd class="mono">+82-10-6268-7881</dd></div>
       <div class="w2"><dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd></div>
       <div class="w2m"><dt>E-mail</dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
-      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001-EN · 04</dd></div>
-      <div class="w2"><dt>DATE</dt><dd class="mono">2026.12.14</dd></div>
+      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001-EN · 05</dd></div>
+      <div class="w2"><dt>DATE</dt><dd class="mono">2026.12.19</dd></div>
     </dl>
     <p class="copyright">© 2026 Suseong Systems Co., Ltd. All rights reserved.</p>
   </div>
