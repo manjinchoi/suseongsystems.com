@@ -42,7 +42,7 @@ img,video{max-width:100%;height:auto;display:block}
 @media (min-width:768px){.brand .logo{width:176px}}
 @media (min-width:1280px){.brand .logo{width:196px}}
 .nav{display:none}
-.nav a{position:relative;padding:8px 0;font-size:.9375rem;font-weight:600;color:var(--ink-muted);text-decoration:none;transition:color .15s}
+.nav a{position:relative;padding:8px 0;font-size:.9375rem;font-weight:600;color:var(--ink-muted);text-decoration:none;transition:color .15s;white-space:nowrap}
 .nav a:hover,.nav a[aria-current]{color:var(--ink)}
 .nav a:not(.nav-cta):not(.lang)::after{content:"";position:absolute;left:0;right:0;bottom:1px;height:2px;background:var(--brand);transform:scaleX(0);transform-origin:left center;transition:transform .2s ease}
 .nav a:not(.nav-cta):not(.lang):hover::after,.nav a[aria-current]::after{transform:scaleX(1)}
@@ -51,6 +51,7 @@ img,video{max-width:100%;height:auto;display:block}
 .nav .lang{display:inline-flex;align-items:center;min-height:32px;padding:0 10px;font-size:.8125rem;border:1px solid var(--line-strong);border-radius:4px}
 .nav .lang:hover{color:var(--ink);border-color:var(--ink)}
 @media (min-width:1024px){.nav{display:flex;align-items:center;gap:24px}}
+@media (min-width:1024px) and (max-width:1279px){.nav{gap:16px}.nav a{font-size:.875rem}.nav .nav-cta{padding:0 14px}}   /* 메뉴 8개가 한 줄에 들어가게 */
 @media (min-width:1280px){.nav{gap:28px}}
 /* narrow screens: the menu is a <details>, so the pages need no script */
 .mmenu{position:relative}
