@@ -98,11 +98,12 @@ rep('>수행 실적</a>', '>Projects</a>')
 rep('>현장 사진</a>', '>Shop floor</a>')
 rep('>설계 영상</a>', '>Films</a>')
 rep('>오시는 길</a>', '>Location</a>')
-rep('<a class="nav-cta" href="#contact">견적 문의</a>\n      <a class="lang" href="/en/" hreflang="en" lang="en" aria-label="English page">EN</a>',
-    '<a class="nav-cta" href="#contact">Get a quote</a>\n      <a class="lang" href="/" hreflang="ko" lang="ko" aria-label="한국어 페이지">KO</a>')
-rep('<a href="#contact">견적 문의</a>', '<a href="#contact">Get a quote</a>')
-rep('      <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>\n      <a href="#contact">견적·기술 문의</a>',
-    '      <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>\n      <a href="#contact">Quote &amp; technical inquiry</a>')
+rep('<a class="nav-cta" href="/rfq/">견적 의뢰</a>\n      <a class="lang" href="/en/" hreflang="en" lang="en" aria-label="English page">EN</a>',
+    '<a class="nav-cta" href="/en/rfq/">Request a quote</a>\n      <a class="lang" href="/" hreflang="ko" lang="ko" aria-label="한국어 페이지">KO</a>')
+rep('<a href="/rfq/">견적 의뢰</a><a class="pp" href="/privacy/">개인정보처리방침</a>',
+    '<a href="/en/rfq/">Request a quote</a><a class="pp" href="/en/privacy/">Privacy policy</a>')
+rep('      <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>\n      <a href="/rfq/">견적 의뢰</a>',
+    '      <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>\n      <a href="/en/rfq/">Request a quote</a>')
 rep('<span class="menu-label">메뉴</span>', '<span class="menu-label">Menu</span>')
 
 # ---------- hero ----------
@@ -110,7 +111,7 @@ rep('<span class="l1">도면 첫 장부터</span> <span class="l2">시운전까�
     '<span class="l1">From drawing</span> <span class="l2">to commissioning.</span>')
 rep('수성시스템스는 자동차·이차전지·소재 공장의 조립, 반송, 가공 설비를 설계하고 대구 공장에서 제작해 고객 현장에 설치합니다. 가동 중인 라인의 개조와 증설도 맡습니다.',
     'Suseong Systems designs assembly, conveying and machining equipment for automotive, battery and materials plants, builds it in our factory in Daegu, Korea, and installs it at your site. We also modify and expand lines that are already running.')
-rep('<a class="btn btn-primary" href="#contact">견적·기술 문의<svg', '<a class="btn btn-primary" href="#contact">Request a quote<svg')
+rep('<a class="btn btn-primary" href="/rfq/">견적 의뢰<svg', '<a class="btn btn-primary" href="/en/rfq/">Request a quote<svg')
 rep('>사업분야 보기</a>', '>See our services</a>')
 rep('<dd>3D 기계설계 · 제작도면 · BOM</dd>', '<dd>3D design · Drawings · BOM</dd>')
 rep('<dd>대구 공장 제작 · 조립 · 검수</dd>', '<dd>Built and tested in Daegu</dd>')
@@ -130,13 +131,13 @@ rep('예시 모델 · 6공정 팔레트 순환 조립라인 · 패스라인 900m
     'Example model · Six-station pallet-loop assembly line · Pass line 900 mm · 10 pallets')
 
 # ---------- about ----------
-rep('설계·제작·설치를<br><em>한 회사가 끝까지</em> 책임집니다.', 'Design, build, install:<br><em>one company,</em> start to finish.')
+rep('설계·제작·설치를<br><em>한 창구에서 끝까지</em> 책임집니다.', 'Design, build, install:<br><em>one point of contact,</em> start to finish.')
 rep('<p>주식회사 수성시스템스는 대구에 본사와 제작 공장을 둔 기계설계·공장자동화 설비 전문 기업입니다.</p>',
     '<p>Suseong Systems Co., Ltd. is a mechanical design and factory automation company with its head office and fabrication shop in Daegu, Korea.</p>')
 rep('<p>고객의 제품 도면과 생산 계획에서 출발해 공정을 나누고, 설비를 설계·제작해 현장 시운전까지 마칩니다. 납품한 설비의 개조와 증설도 이어서 맡습니다.</p>',
     '<p>We start from your product drawings and production plan, split the work into stations, design and build the equipment, and finish with commissioning on site. After delivery we stay on for modifications and expansions.</p>')
-rep('<h3>설계부터 설치까지 한 팀</h3><p>견적, 설계, 제작, 설치를 나누어 맡기지 않습니다. 사양이 바뀌면 도면과 설비에 바로 반영됩니다.</p>',
-    '<h3>One team from design to installation</h3><p>Quotation, design, fabrication and installation stay with one team. When a specification changes, it goes straight into the drawings and the machine.</p>')
+rep('<h3>설계부터 설치까지 한 창구</h3><p>견적부터 설계, 제작, 설치까지 한 창구로 진행합니다. 사양이 바뀌면 도면과 설비에 바로 반영됩니다.</p>',
+    '<h3>One point of contact, design to installation</h3><p>Quotation, design, fabrication and installation run through one point of contact. When a specification changes, it goes straight into the drawings and the machine.</p>')
 rep('<h3>대구 제작 공장</h3><p>본사와 같은 곳에 있는 공장에서 가공품 제작과 조립, 출하 전 검수(FAT)를 직접 진행합니다.</p>',
     '<h3>Our own factory in Daegu</h3><p>In the factory at our head office we make and assemble parts and run the factory acceptance test (FAT) ourselves before shipping.</p>')
 rep('<h3>국내·해외 현장 대응</h3><p>국내 고객사 현장은 물론 인도 등 해외 공장의 설치와 현장 트러블슈팅을 경험했습니다.</p>',
@@ -360,8 +361,8 @@ rep('aria-label="회사 명판"', 'aria-label="Company nameplate"')
 rep('aria-label="(주)수성시스템스"', 'aria-label="Suseong Systems Co., Ltd."')
 rep('<dt>대표이사<small>CEO</small></dt><dd>강욱환</dd>', '<dt>CEO</dt><dd>KANG Uk-hwan</dd>')
 rep('<dt>사업자등록번호<small>BIZ REG. NO.</small></dt>', '<dt>Business reg. no.</dt>')
-rep('<dt>대표번호<small>TEL</small></dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd>')
-rep('<dt>회사 전화<small>OFFICE</small></dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
+rep('<dt>대표번호<small>TEL</small></dt><dd class="mono">053-586-6099</dd>', '<dt>Phone</dt><dd class="mono">+82-53-586-6099</dd>')
+rep('<dt>휴대폰<small>MOBILE</small></dt><dd class="mono">010-6268-7881</dd>', '<dt>Mobile</dt><dd class="mono">+82-10-6268-7881</dd>')
 rep('<dt>사업분야<small>BUSINESS</small></dt><dd>기계설계 · 공장자동화설비 제작 · 설치 · 개조</dd>',
     '<dt>Business</dt><dd>Mechanical design · Automation equipment: build, install, modify</dd>')
 rep('<dt>본사 · 공장<small>HQ · FACTORY</small></dt><dd>대구광역시 달서구 호림동 3-9</dd>',
@@ -380,8 +381,10 @@ rep('data-copy="대구광역시 달서구 호림동 3-9" data-target="addr-hq">�
 
 # ---------- contact ----------
 rep('<h2 id="contact-h">견적·기술 문의</h2>', '<h2 id="contact-h">Quote &amp; technical inquiry</h2>')
-rep('도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다.',
-    'Send us drawings or a specification and we will review them and get back to you. Inquiries in English are welcome; we are on Korea Standard Time (UTC+9).')
+rep('도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다. 사양이 정해지지 않은 초기 단계에서도 상담할 수 있습니다.',
+    'Send us drawings or a specification and we will review them and get back to you. We are also glad to talk before the specification is fixed. Inquiries in English are welcome; we are on Korea Standard Time (UTC+9).')
+rep('<a class="btn btn-primary" href="/rfq/">견적 의뢰서 쓰기<svg', '<a class="btn btn-primary" href="/en/rfq/">Fill in the quote request<svg')
+rep('<span>도면과 사양서를 첨부해 바로 보낼 수 있습니다.</span>', '<span>Attach drawings and specifications and send them in one go.</span>')
 rep('<p class="who">담당 <b>최만진</b> 전무이사</p>', '<p class="who">Contact: <b>CHOI Man-jin</b>, Executive Director</p>')
 rep('<dt>대표번호</dt><dd><a class="big" id="tel-1" href="tel:0535866099">053-586-6099</a><button type="button" class="chip" data-copy="053-586-6099" data-target="tel-1">복사</button>',
     '<dt>Phone</dt><dd><a class="big" id="tel-1" href="tel:+82535866099">+82-53-586-6099</a><button type="button" class="chip" data-copy="+82-53-586-6099" data-target="tel-1">Copy</button>')
@@ -405,11 +408,11 @@ rep('<li><div>견적 범위<small>기구부만 · 제어 포함 · 설치 포함
 rep('<dt>상호</dt><dd>주식회사 수성시스템스</dd>', '<dt>Company</dt><dd>Suseong Systems Co., Ltd.</dd>')
 rep('<dt>대표이사</dt><dd>강욱환</dd>', '<dt>CEO</dt><dd>KANG Uk-hwan</dd>')
 rep('<dt>사업자등록번호</dt>', '<dt>Business reg. no.</dt>')
-rep('<dt>대표번호</dt><dd class="mono">010-6268-7881</dd>', '<dt>Phone</dt><dd class="mono">+82-10-6268-7881</dd>')
-rep('<dt>회사 전화</dt><dd class="mono">053-586-6099</dd>', '<dt>Office</dt><dd class="mono">+82-53-586-6099</dd>')
+rep('<dt>대표번호</dt><dd class="mono">053-586-6099</dd>', '<dt>Phone</dt><dd class="mono">+82-53-586-6099</dd>')
+rep('<dt>휴대폰</dt><dd class="mono">010-6268-7881</dd>', '<dt>Mobile</dt><dd class="mono">+82-10-6268-7881</dd>')
 rep('<dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd>', '<dt>Head office &amp; factory</dt><dd>3-9 Horim-dong, Dalseo-gu, Daegu, Korea</dd>')
 rep('<dt>이메일</dt>', '<dt>E-mail</dt>')
-rep('<dd class="mono">SS-WEB-001 · 11</dd>', '<dd class="mono">SS-WEB-001-EN · 04</dd>')
+rep('<dd class="mono">SS-WEB-001 · 12</dd>', '<dd class="mono">SS-WEB-001-EN · 05</dd>')
 rep('<a href="/faq/">자주 묻는 질문</a>', '<a href="/en/faq/">FAQ</a>', count=2)
 
 # ---------- scripts ----------

@@ -140,6 +140,8 @@ a{color:inherit}
 .btn svg{width:16px;height:16px}
 .btn-primary{background:var(--d-brand);color:var(--d-on-brand)}
 .btn-primary:hover{background:#8DB4EC}
+.contact-cta{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:24px}
+.contact-cta span{font-size:.875rem;color:var(--d-ink-muted)}
 .btn-ghost{border-color:var(--deep-line);color:#fff;font-weight:600}
 .btn-ghost:hover{border-color:#fff;background:rgba(255,255,255,.06)}
 .hero-facts{display:grid;margin:44px 0 0;border-top:1px solid var(--deep-line)}
@@ -540,6 +542,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
 .foot-nav{display:flex;flex-wrap:wrap;gap:8px 22px}
 .foot-nav a{font-size:.875rem;color:var(--deep-muted);text-decoration:none}
 .foot-nav a:hover{color:#fff}
+.foot-nav a.pp{color:#fff;font-weight:700}
 .tblock{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--deep-line);border-left:1px solid var(--deep-line)}
 .tblock>div{display:grid;gap:2px;align-content:start;min-width:0;padding:10px 12px 12px;border-right:1px solid var(--deep-line);border-bottom:1px solid var(--deep-line)}
 .tblock dt{font-size:.6875rem;color:var(--deep-muted)}
@@ -563,7 +566,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#references">수행 실적</a>
       <a href="#videos">설계 영상</a>
       <a href="#company">오시는 길</a>
-      <a class="nav-cta" href="#contact">견적 문의</a>
+      <a class="nav-cta" href="/rfq/">견적 의뢰</a>
       <a class="lang" href="/en/" hreflang="en" lang="en" aria-label="English page">EN</a>
     </nav>
     <button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="mnav">
@@ -581,7 +584,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <a href="#company">오시는 길</a>
       <a href="/faq/">자주 묻는 질문</a>
       <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>
-      <a href="#contact">견적·기술 문의</a>
+      <a href="/rfq/">견적 의뢰</a>
     </div>
   </nav>
 </header>
@@ -594,7 +597,7 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
         <h1 id="hero-h"><span class="l1">도면 첫 장부터</span> <span class="l2">시운전까지.</span></h1>
         <p class="hero-lead">수성시스템스는 자동차·이차전지·소재 공장의 조립, 반송, 가공 설비를 설계하고 대구 공장에서 제작해 고객 현장에 설치합니다. 가동 중인 라인의 개조와 증설도 맡습니다.</p>
         <div class="cta">
-          <a class="btn btn-primary" href="#contact">견적·기술 문의<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+          <a class="btn btn-primary" href="/rfq/">견적 의뢰<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
           <a class="btn btn-ghost" href="#business">사업분야 보기</a>
         </div>
         <dl class="hero-facts">
@@ -664,14 +667,14 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="wrap">
       <p class="eyebrow">ABOUT</p>
       <div class="about-grid">
-        <h2 class="statement" id="about-h">설계·제작·설치를<br><em>한 회사가 끝까지</em> 책임집니다.</h2>
+        <h2 class="statement" id="about-h">설계·제작·설치를<br><em>한 창구에서 끝까지</em> 책임집니다.</h2>
         <div class="about-text">
           <p>주식회사 수성시스템스는 대구에 본사와 제작 공장을 둔 기계설계·공장자동화 설비 전문 기업입니다.</p>
           <p>고객의 제품 도면과 생산 계획에서 출발해 공정을 나누고, 설비를 설계·제작해 현장 시운전까지 마칩니다. 납품한 설비의 개조와 증설도 이어서 맡습니다.</p>
         </div>
       </div>
       <ul class="strengths">
-        <li><span class="k">ONE TEAM</span><h3>설계부터 설치까지 한 팀</h3><p>견적, 설계, 제작, 설치를 나누어 맡기지 않습니다. 사양이 바뀌면 도면과 설비에 바로 반영됩니다.</p></li>
+        <li><span class="k">ONE CONTACT</span><h3>설계부터 설치까지 한 창구</h3><p>견적부터 설계, 제작, 설치까지 한 창구로 진행합니다. 사양이 바뀌면 도면과 설비에 바로 반영됩니다.</p></li>
         <li><span class="k">FACTORY</span><h3>대구 제작 공장</h3><p>본사와 같은 곳에 있는 공장에서 가공품 제작과 조립, 출하 전 검수(FAT)를 직접 진행합니다.</p></li>
         <li><span class="k">FIELD</span><h3>국내·해외 현장 대응</h3><p>국내 고객사 현장은 물론 인도 등 해외 공장의 설치와 현장 트러블슈팅을 경험했습니다.</p></li>
       </ul>
@@ -1027,8 +1030,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
           <dl class="plate-rows">
             <div><dt>대표이사<small>CEO</small></dt><dd>강욱환</dd></div>
             <div><dt>사업자등록번호<small>BIZ REG. NO.</small></dt><dd class="mono">481-87-03866</dd></div>
-            <div><dt>대표번호<small>TEL</small></dt><dd class="mono">010-6268-7881</dd></div>
-            <div><dt>회사 전화<small>OFFICE</small></dt><dd class="mono">053-586-6099</dd></div>
+            <div><dt>대표번호<small>TEL</small></dt><dd class="mono">053-586-6099</dd></div>
+            <div><dt>휴대폰<small>MOBILE</small></dt><dd class="mono">010-6268-7881</dd></div>
             <div><dt>사업분야<small>BUSINESS</small></dt><dd>기계설계 · 공장자동화설비 제작 · 설치 · 개조</dd></div>
             <div><dt>본사 · 공장<small>HQ · FACTORY</small></dt><dd>대구광역시 달서구 호림동 3-9</dd></div>
             <div><dt>이메일<small>E-MAIL</small></dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
@@ -1057,7 +1060,8 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
       <div class="contact-main">
         <p class="eyebrow">CONTACT</p>
         <h2 id="contact-h">견적·기술 문의</h2>
-        <p class="sec-lead">도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다.</p>
+        <p class="sec-lead">도면이나 사양서를 보내주시면 검토한 뒤 연락드립니다. 사양이 정해지지 않은 초기 단계에서도 상담할 수 있습니다.</p>
+        <p class="contact-cta"><a class="btn btn-primary" href="/rfq/">견적 의뢰서 쓰기<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><span>도면과 사양서를 첨부해 바로 보낼 수 있습니다.</span></p>
         <p class="who">담당 <b>최만진</b> 전무이사</p>
         <dl class="reach">
           <div><dt>대표번호</dt><dd><a class="big" id="tel-1" href="tel:0535866099">053-586-6099</a><button type="button" class="chip" data-copy="053-586-6099" data-target="tel-1">복사</button></dd></div>
@@ -1086,19 +1090,19 @@ h2{font-size:var(--fs-h2);line-height:1.26;letter-spacing:-.02em}
     <div class="foot-top">
       <a class="brand" href="#top" aria-label="수성시스템스 처음으로"><svg class="logo logo-white" viewBox="0 0 470.5 85.93" aria-hidden="true" focusable="false"><use href="#ss-logo"/></svg></a>
       <nav class="foot-nav" aria-label="하단 메뉴">
-        <a href="#about">회사소개</a><a href="#business">사업분야</a><a href="#process">일하는 방식</a><a href="#references">수행 실적</a><a href="#shopfloor">현장 사진</a><a href="#videos">설계 영상</a><a href="#company">오시는 길</a><a href="/faq/">자주 묻는 질문</a><a href="#contact">견적 문의</a>
+        <a href="#about">회사소개</a><a href="#business">사업분야</a><a href="#process">일하는 방식</a><a href="#references">수행 실적</a><a href="#shopfloor">현장 사진</a><a href="#videos">설계 영상</a><a href="#company">오시는 길</a><a href="/faq/">자주 묻는 질문</a><a href="/rfq/">견적 의뢰</a><a class="pp" href="/privacy/">개인정보처리방침</a>
       </nav>
     </div>
     <dl class="tblock">
       <div class="w2m"><dt>상호</dt><dd>주식회사 수성시스템스</dd></div>
       <div><dt>대표이사</dt><dd>강욱환</dd></div>
       <div><dt>사업자등록번호</dt><dd class="mono">481-87-03866</dd></div>
-      <div><dt>대표번호</dt><dd class="mono">010-6268-7881</dd></div>
-      <div><dt>회사 전화</dt><dd class="mono">053-586-6099</dd></div>
+      <div><dt>대표번호</dt><dd class="mono">053-586-6099</dd></div>
+      <div><dt>휴대폰</dt><dd class="mono">010-6268-7881</dd></div>
       <div class="w2"><dt>본사 · 공장</dt><dd>대구광역시 달서구 호림동 3-9</dd></div>
       <div class="w2m"><dt>이메일</dt><dd class="mono">mjchoi@suseongsystems.com</dd></div>
-      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001 · 11</dd></div>
-      <div class="w2"><dt>DATE</dt><dd class="mono">2026.12.14</dd></div>
+      <div class="w2"><dt>DWG NO. · REV.</dt><dd class="mono">SS-WEB-001 · 12</dd></div>
+      <div class="w2"><dt>DATE</dt><dd class="mono">2026.12.19</dd></div>
     </dl>
     <p class="copyright">© 2026 Suseong Systems Co., Ltd. All rights reserved.</p>
   </div>
