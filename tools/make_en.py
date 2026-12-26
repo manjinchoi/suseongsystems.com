@@ -98,12 +98,12 @@ rep('>수행 실적</a>', '>Projects</a>')
 rep('>현장 사진</a>', '>Shop floor</a>')
 rep('>설계 영상</a>', '>Films</a>')
 rep('>오시는 길</a>', '>Location</a>')
-rep('<a class="nav-cta" href="/rfq/">견적 의뢰</a>\n      <a class="lang" href="/en/" hreflang="en" lang="en" aria-label="English page">EN</a>',
+rep('<a class="nav-cta" href="/rfq/">견적 의뢰</a>\n      <a class="lang" href="/en/" hreflang="en" lang="en" aria-label="English page">EN</a>\n      <a class="lang" href="/work/" rel="nofollow" aria-label="직원 로그인">로그인</a>',
     '<a class="nav-cta" href="/en/rfq/">Request a quote</a>\n      <a class="lang" href="/" hreflang="ko" lang="ko" aria-label="한국어 페이지">KO</a>')
-rep('<a href="/rfq/">견적 의뢰</a><a class="pp" href="/privacy/">개인정보처리방침</a>',
-    '<a href="/en/rfq/">Request a quote</a><a class="pp" href="/en/privacy/">Privacy policy</a>')
-rep('      <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>\n      <a href="/rfq/">견적 의뢰</a>',
-    '      <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>\n      <a href="/en/rfq/">Request a quote</a>')
+rep('<a href="/rfq/">견적 의뢰</a><a class="pp" href="/privacy/">개인정보처리방침</a><a href="/work/" rel="nofollow">직원 로그인</a>',
+    '<a href="/en/rfq/">Request a quote</a><a class="pp" href="/en/privacy/">Privacy policy</a><a href="/work/" rel="nofollow">Staff login</a>')
+rep('      <a class="lang-m" href="/en/" hreflang="en" lang="en">English</a>\n      <a href="/rfq/">견적 의뢰</a>\n      <a class="lang-m" href="/work/" rel="nofollow">직원 로그인</a>',
+    '      <a class="lang-m" href="/" hreflang="ko" lang="ko">한국어</a>\n      <a href="/en/rfq/">Request a quote</a>\n      <a class="lang-m" href="/work/" rel="nofollow">Staff login</a>')
 rep('<span class="menu-label">메뉴</span>', '<span class="menu-label">Menu</span>')
 
 # ---------- hero ----------
