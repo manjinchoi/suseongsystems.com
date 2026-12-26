@@ -1,6 +1,8 @@
 // 수성시스템스 직원 업무 일보 — 설치형 웹앱(PWA). 라이브러리 없이 Supabase Auth·REST를 직접 부른다.
 // 데이터: public.work_projects(프로젝트 목록), public.work_reports(일보), public.profiles(이름·역할)
+// 업무 메뉴(긴급 현황·ERP)는 erp.js. 주소 #e/… 로 연다. ERP 역할이 없는 직원에게는 일보만 보인다.
 import { api, auth, session } from './sb.js';
+import { applyMode, erpHash, initErp, isErp, nav, resetErp, viewErp } from './erp.js';
 
 const KINDS = ['설계', '견적', '제작', '조립', '배선', '시운전', '설치', '출장', '구매', '관리', '기타'];
 const STAGE = { design: '설계', build: '제작', install: '설치', accept: '검수', won: '수주', nego: '협상', submitted: '견적 제출', quote: '견적', internal: '사내', as: 'A/S' };
@@ -27,9 +29,10 @@ function h(tag, attrs = {}, ...kids) {
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
-function toast(msg) {
+function toast(msg, undo) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
+  if (undo) t.append(h('button', { text: '되돌리기', onclick: () => { t.hidden = true; undo(); } }));
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, undo ? 8000 : 2600);
 }
 // 한국 시간 기준 날짜(YYYY-MM-DD)
 function kstDate(offsetDays = 0) {
@@ -79,35 +82,49 @@ function installHelp(withBack) {
 }
 
 // ---------- 화면 전환 ----------
+// 새 가입자의 profiles.role은 'pending'이다. staff·admin만 승인된 사람으로 본다
+const ok = (p) => p.role === 'staff' || p.role === 'admin';
+const approved = () => !!me && ok(me);
 function setTabs() {
-  const on = !!(me && me.role);
+  const on = approved();
   $('#tabs').hidden = !on;
   $('#tab-admin').hidden = !(me && me.role === 'admin');
-  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', !erpHash() && b.dataset.tab === tab);
+  nav(); app.classList.toggle('wide', isErp() && !!erpHash());
   $('#btn-logout').hidden = !session();
   $('#who').textContent = me ? (me.name || me.email) + (me.role === 'admin' ? ' · 관리자' : '') : '';
 }
-for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => { tab = b.dataset.tab; route(); });
-$('#btn-logout').addEventListener('click', async () => { await auth.signOut(); me = null; route(); });
+for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => { tab = b.dataset.tab; if (location.hash) history.replaceState(null, '', location.pathname); route(); });
+window.addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+$('#btn-logout').addEventListener('click', async () => { await auth.signOut(); forget(); route(); });
+// 같은 PC에서 다른 사람이 로그인해도 앞사람 자료가 남지 않게 비운다
+function forget() { me = null; projects = []; tab = 'today'; if (location.hash) history.replaceState(null, '', location.pathname); resetErp(); }
 
+// 화면을 바꾼 뒤 늦게 도착한 앞 화면의 자료가 덮어쓰지 않게 차례를 센다
+let turn = 0;
 async function route() {
+  turn += 1;
   setTabs();
   if (!session()) return viewLogin();
   try {
     if (!me) {
       const rows = await api.get('profiles', { select: 'id,email,name,role', id: 'eq.' + session().user.id });
       me = rows[0] || null;
+      // 관리자는 긴급 현황부터 연다. 직원은 지금처럼 오늘 일보부터
+      if (approved() && await initErp(me, toast) && me.role === 'admin' && !location.hash && tab === 'today') history.replaceState(null, '', '#e/home');
     }
     if (!me) return viewMsg('계정 정보를 찾지 못했습니다. 관리자에게 알려 주세요.');
     setTabs();
-    if (!me.role) return viewPending();
+    if (!approved()) return viewPending();
+    if (erpHash() && isErp()) return await viewErp(app);
+    if (erpHash()) history.replaceState(null, '', location.pathname);
     if (!projects.length) projects = await api.get('work_projects', { select: 'code,name,client,stage,sort', active: 'eq.true', order: 'sort.asc' });
     if (tab === 'mine') return viewMine();
     if (tab === 'admin' && me.role === 'admin') return viewAdmin();
     tab = 'today'; setTabs();
     return viewToday();
   } catch (e) {
-    if (e.status === 401) { await auth.signOut(); me = null; return viewLogin('다시 로그인해 주세요.'); }
+    if (e.status === 401) { await auth.signOut(); forget(); return viewLogin('다시 로그인해 주세요.'); }
     viewMsg(errText(e));
   }
 }
@@ -174,9 +191,11 @@ function viewSetPassword() {
 
 // ---------- 오늘 일보 ----------
 async function viewToday(editRow) {
+  const my = turn;
   const today = kstDate(0), yday = kstDate(-1);
   let date = editRow ? editRow.work_date : today;
   const rows = await api.get('work_reports', { select: '*', user_id: 'eq.' + me.id, work_date: 'gte.' + yday, order: 'created_at.asc' });
+  if (my !== turn) return;
 
   // 입력 칸
   const sel = h('select', { id: 'pj' },
@@ -282,8 +301,9 @@ function confirmBox(text) {
 
 // ---------- 내 기록 (최근 14일) ----------
 async function viewMine() {
-  const from = kstDate(-13);
+  const my = turn, from = kstDate(-13);
   const rows = await api.get('work_reports', { select: '*', user_id: 'eq.' + me.id, work_date: 'gte.' + from, order: 'work_date.desc,created_at.asc' });
+  if (my !== turn) return;
   const total = rows.reduce((s, r) => s + Number(r.hours), 0);
   const byProj = {};
   for (const r of rows) byProj[r.project_code] = (byProj[r.project_code] || 0) + Number(r.hours);
@@ -300,13 +320,15 @@ async function viewMine() {
 
 // ---------- 전체 현황 (관리자) ----------
 async function viewAdmin(date = kstDate(0)) {
+  const my = turn;
   const [people, rows] = await Promise.all([
     api.get('profiles', { select: 'id,email,name,role,created_at', order: 'name.asc' }),
     api.get('work_reports', { select: '*', work_date: 'eq.' + date, order: 'created_at.asc' }),
   ]);
+  if (my !== turn) return;
   // 일보 대상은 직원(staff). 관리자는 일보를 쓴 날만 목록에 나온다.
   const staff = people.filter((p) => p.role === 'staff' || (p.role === 'admin' && rows.some((r) => r.user_id === p.id)));
-  const pending = people.filter((p) => !p.role);
+  const pending = people.filter((p) => !ok(p));
   const done = staff.filter((p) => rows.some((r) => r.user_id === p.id));
   const issues = rows.filter((r) => r.issue);
   const dIn = h('input', { type: 'date', value: date, max: kstDate(0), 'aria-label': '날짜', onchange: (e) => e.target.value && viewAdmin(e.target.value) });
@@ -344,6 +366,7 @@ async function viewAdmin(date = kstDate(0)) {
 }
 
 // ---------- 시작 ----------
+applyMode();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
 (async () => {
   try {
