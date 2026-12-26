@@ -108,7 +108,7 @@ async function ctxPage(browser, base, opts) {
     const pc = await ctxPage(browser, srv.url, { viewport: { width: 1280, height: 860 } });
     await pc.fill('#em', 'boss@x.kr'); await pc.fill('#pw', 'boss123');
     await pc.getByRole('button', { name: '로그인' }).click();
-    await pc.getByRole('button', { name: '전체 현황' }).click();
+    await pc.getByRole('button', { name: '직원 일보 확인' }).click();
     await pc.getByText('가입 승인 대기').waitFor();
     await pc.getByRole('button', { name: '직원으로 승인' }).click();
     await pc.getByText('김설계 승인').waitFor();
@@ -144,9 +144,9 @@ async function ctxPage(browser, base, opts) {
     await phone.screenshot({ path: path.join(OUT, 'phone-list.png'), fullPage: true });
 
     // 4) 관리자: 전체 현황
-    await pc.getByRole('button', { name: '오늘 일보' }).click();
-    await pc.getByRole('button', { name: '전체 현황' }).click();
-    await pc.getByRole('heading', { name: '전체 현황' }).waitFor();   // '문제·요청'은 오늘 일보 입력 칸에도 있어 제목을 기다린다
+    await pc.getByRole('button', { name: '일보 쓰기' }).click();
+    await pc.getByRole('button', { name: '직원 일보 확인' }).click();
+    await pc.getByRole('heading', { name: '직원 일보 확인' }).waitFor();   // '문제·요청'은 오늘 일보 입력 칸에도 있어 제목을 기다린다
     const txt = await pc.locator('main').innerText();
     check('관리자 화면: 제출 1/1', /1\/1/.test(txt));
     check('관리자 화면: 문제 표시', txt.includes('시트부 +200 기준 확인 필요') && txt.includes('급함'));
@@ -154,8 +154,8 @@ async function ctxPage(browser, base, opts) {
     await pc.screenshot({ path: path.join(OUT, 'pc-admin.png'), fullPage: true });
 
     // 5) 내 기록
-    await phone.getByRole('button', { name: '내 기록' }).click();
-    await phone.getByText('최근 14일').waitFor();
+    await phone.getByRole('button', { name: '내가 쓴 일보' }).click();
+    await phone.getByRole('heading', { name: /최근 14일/ }).waitFor();
     check('내 기록 M/D', (await phone.locator('main').innerText()).includes('1 M/D'));
 
     for (const pg of [phone, pc]) { const c = await pg.evaluate(() => window.__csp); if (c.length) problems.push('CSP: ' + c.join(', ')); }

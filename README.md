@@ -130,10 +130,10 @@ AI 검색과 검색엔진이 질문에 맞는 페이지를 골라 인용하도�
 https://suseongsystems.com/work/ — 직원이 하루 한 번 프로젝트별로 한 일·시간·진척률·문제를 적는 앱입니다. PC(크롬·엣지)와 폰(안드로이드·아이폰)에서 '앱 설치'로 바탕화면·홈 화면에 깔 수 있습니다(PWA).
 
 - 데이터: Supabase `suseong-app`의 `work_reports`(일보), `work_projects`(고를 수 있는 프로젝트 목록), `profiles`(이름·역할). 테이블·권한 SQL은 ERP 프로젝트 파일 `erp/002_work_reports.sql`.
-- 권한(DB 행 수준 보안): 직원은 자기 일보만 보고, 오늘·어제 것만 쓰고 고칩니다. 관리자는 전체를 봅니다. 가입하면 '승인 대기'이고 관리자가 앱의 '전체 현황'에서 승인합니다.
+- 권한(DB 행 수준 보안): 직원은 자기 일보만 보고, 오늘·어제 것만 쓰고 고칩니다. 관리자는 전체를 봅니다. 가입하면 '승인 대기'이고 관리자가 앱의 '직원 일보 확인'에서 승인합니다.
 - `work/sb.js`의 키는 공개(publishable) 키입니다. 비밀 키(service_role)는 절대 넣지 마세요.
 - 프로젝트 목록 추가·마감은 관리자가 Supabase에서 `work_projects`를 고칩니다(Claude에게 부탁).
 - 업무 메뉴(ERP): 긴급 현황, 메뉴 8개, 권한 관리, 업무 도구. 화면은 `work/erp.js`·`work/erp.css`, 메뉴 구성은 `work/menu.js`. 테이블·권한 SQL은 ERP 프로젝트 파일 `erp/003_erp_menus_roles.sql`. 이 테이블이 없으면 업무 메뉴만 숨고 일보는 그대로 돕니다.
 - 역할: 관리자는 모두 봅니다. 직원은 권한 관리에서 받은 역할의 메뉴만 보고, 역할이 없으면 일보만 씁니다. 자료와 금액은 화면이 아니라 DB(행 수준 보안)에서 막습니다.
 - 이 저장소는 공개입니다. 거래처·프로젝트 이름, 금액, 사내 도구 주소를 코드나 시험 자료에 넣지 마세요. 모두 DB에 둡니다.
-- 시험: `NODE_PATH=/opt/node22/lib/node_modules node tools/work/e2e.cjs` (가입→승인→일보 저장·고치기→전체 현황, 실제 DB에 쓰지 않음).
+- 시험: `NODE_PATH=/opt/node22/lib/node_modules node tools/work/e2e.cjs` (가입→승인→일보 저장·고치기→직원 일보 확인, 실제 DB에 쓰지 않음).

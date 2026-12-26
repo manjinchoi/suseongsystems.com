@@ -1,5 +1,5 @@
 // 업무 일보 앱 서비스 워커: 화면 파일만 보관해 빨리 열고, 데이터(Supabase)는 항상 인터넷에서 받는다.
-const CACHE = 'suseong-work-v2';
+const CACHE = 'suseong-work-v3';
 const SHELL = ['./', './index.html', './app.css', './app.js', './sb.js', './erp.css', './erp.js', './menu.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   '/favicon.svg', '/apple-touch-icon.png', '/fonts/Pretendard-Regular.subset.woff2', '/fonts/Pretendard-SemiBold.subset.woff2', '/fonts/Pretendard-Bold.subset.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

@@ -16,7 +16,7 @@ export const MENU = [
     { id: 'proj-order', t: '수주 등록·계약서류', s: 'p1', d: '발주서·계약서 수령과 조건 확인', f: ['프로젝트 번호', '발주서·계약서 수령일', '양쪽 날인 여부', '결제 조건', '지체상금', '사급 범위'], list: 'won' },
     { id: 'proj-plan', t: '공정·장납기품', s: 'link', d: '납기에서 거꾸로 잡은 공정과 장납기 발주일', list: 'run' },
     { id: 'proj-change', t: '추가금·설계 변경', s: 'p1', d: '범위가 늘어난 일의 근거와 협의 상태', f: ['변경 요청일·요청자', '근거 자료', '추가 M/D·자재', '청구 금액', '협의 상태'], list: 'change' },
-    { id: 'proj-daily', t: '업무 일보·공수', s: 'on', d: '직원이 매일 적는 일과 프로젝트별 M/D. 위쪽 업무 일보 메뉴와 같은 자료', view: 'daily' } ] },
+    { id: 'proj-daily', t: '업무 일보·공수', s: 'on', d: '직원이 매일 적는 일과 프로젝트별 M/D. 업무 일보 화면과 같은 자료', view: 'daily' } ] },
   { id: 'design', t: '설계', short: '설계', ic: '<path d="M4 20 15 4l5 16zM9.5 14h7"/>', subs: [
     { id: 'design-rev', t: '도면 리비전·송부', s: 'link', d: '승인도·제작도 버전과 송부 기록', list: 'design' },
     { id: 'design-lib', t: '기술자료실', s: 'link', d: '계산기와 설계 기준' },

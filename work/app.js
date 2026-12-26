@@ -87,7 +87,11 @@ const ok = (p) => p.role === 'staff' || p.role === 'admin';
 const approved = () => !!me && ok(me);
 function setTabs() {
   const on = approved();
-  $('#tabs').hidden = !on;
+  // 직원은 일보가 주 화면이라 위쪽 탭으로 늘 보인다. 관리자는 메뉴 안의 '업무 일보'로 옮기고,
+  // 폰에서 일보 화면을 볼 때만 화면끼리 오가는 탭으로 쓴다(넓은 화면은 erp.css가 숨김)
+  const inMenu = on && isErp() && me.role === 'admin';
+  $('#tabs').hidden = !on || (inMenu && !!erpHash());
+  document.body.classList.toggle('daily-in-menu', inMenu);
   $('#tab-admin').hidden = !(me && me.role === 'admin');
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', !erpHash() && b.dataset.tab === tab);
   nav(); app.classList.toggle('wide', isErp() && !!erpHash());
@@ -254,6 +258,7 @@ async function viewToday(editRow) {
     },
   },
     h('h2', { text: editRow ? '일보 고치기' : '오늘 한 일 적기' }),
+    editRow ? null : h('p', { class: 'muted small lead', text: '프로젝트별로 한 일과 시간을 적습니다. 오늘과 어제 것만 쓰고 고칠 수 있습니다.' }),
     dateSeg,
     h('label', { class: 'f', for: 'pj', text: '프로젝트' }), sel,
     h('label', { class: 'f', text: '작업 구분' }), kinds,
@@ -299,7 +304,7 @@ function confirmBox(text) {
   });
 }
 
-// ---------- 내 기록 (최근 14일) ----------
+// ---------- 내가 쓴 일보 (최근 14일) ----------
 async function viewMine() {
   const my = turn, from = kstDate(-13);
   const rows = await api.get('work_reports', { select: '*', user_id: 'eq.' + me.id, work_date: 'gte.' + from, order: 'work_date.desc,created_at.asc' });
@@ -308,7 +313,8 @@ async function viewMine() {
   const byProj = {};
   for (const r of rows) byProj[r.project_code] = (byProj[r.project_code] || 0) + Number(r.hours);
   const card = h('section', { class: 'card' },
-    h('h2', { text: '최근 14일' }),
+    h('h2', { text: '내가 쓴 일보 (최근 14일)' }),
+    h('p', { class: 'muted small lead', text: '내가 쓴 일보와 프로젝트별 투입 시간입니다.' }),
     h('p', { class: 'muted small', text: `합계 ${fmtH(total)}h (${fmtH(total / 8)} M/D)` }),
     Object.entries(byProj).sort((a, b) => b[1] - a[1]).map(([c, v]) => h('div', { class: 'sum small' }, h('span', { text: projName(c) }), h('span', { text: fmtH(v) + 'h' }))));
   const days = [...new Set(rows.map((r) => r.work_date))];
@@ -318,7 +324,7 @@ async function viewMine() {
   put(app, card, list);
 }
 
-// ---------- 전체 현황 (관리자) ----------
+// ---------- 직원 일보 확인 (관리자) ----------
 async function viewAdmin(date = kstDate(0)) {
   const my = turn;
   const [people, rows] = await Promise.all([
@@ -334,7 +340,8 @@ async function viewAdmin(date = kstDate(0)) {
   const dIn = h('input', { type: 'date', value: date, max: kstDate(0), 'aria-label': '날짜', onchange: (e) => e.target.value && viewAdmin(e.target.value) });
 
   const head = h('section', {},
-    h('div', { class: 'row' }, h('h2', { text: '전체 현황' }), dIn),
+    h('div', { class: 'row' }, h('h2', { text: '직원 일보 확인' }), dIn),
+    h('p', { class: 'muted small lead', text: '직원이 낸 일보와 문제·요청, 아직 안 낸 사람을 날짜별로 봅니다. 새 직원의 가입 승인도 여기서 합니다.' }),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 'l', text: '제출' }), h('div', { class: 'v', text: `${done.length}/${staff.length}` })),
       h('div', { class: 'kpi' + (issues.length ? ' bad' : '') }, h('div', { class: 'l', text: '문제·요청' }), h('div', { class: 'v', text: String(issues.length) })),

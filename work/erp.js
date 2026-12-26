@@ -125,10 +125,11 @@ function lanes(u) {
     + lane('날짜는 없지만 급함', '계약·돈·고객 신뢰가 걸린 일', u.filter((a) => L(a) === null));
 }
 const narrow = () => matchMedia('(max-width: 899px)').matches;
+const dense = () => matchMedia('(min-width: 900px) and (pointer: fine)').matches;   // erp.css의 촘촘한 화면과 같은 조건
 function chart(u) {
   const xs = u.filter((a) => left(a.due) !== null); if (!xs.length) return '';
-  const m = narrow(), W = root.clientWidth - 2, ov = m ? 114 : 136;
-  const dw = (W - ov - (m ? 0 : 104)) / 15, t0 = today();
+  const m = narrow(), W = root.clientWidth - 2, dn = dense(), ov = m ? 114 : dn ? 108 : 136, kw = m ? 0 : dn ? 84 : 104, rh = dn ? 24 : 30;
+  const dw = (W - ov - kw) / 15, t0 = today();
   const days = [...Array(15)].map((_, i) => t0 + i * DAY), step = m ? 3 : dw < 38 ? 2 : 1;
   // CSP가 style 속성을 막으므로 위치는 data-css에 적고 화면에 넣은 뒤 스크립트로 옮긴다
   const mk = (a, c, css = '') => `<button class="mk ${tone(left(a.due))} ${c}" data-css="${css}" data-go="${esc(a.id)}" title="${esc(a.name)}"><b>${esc(a.short)}</b></button>`;
@@ -136,11 +137,11 @@ function chart(u) {
     const r = xs.filter((a) => SUB[a.sub].m === M); if (!r.length) return '';
     const ends = [];
     const pos = r.filter((a) => left(a.due) >= 0).map((a) => {
-      const w = [...a.short].reduce((s, c) => s + (c.charCodeAt(0) > 255 ? 13 : 8), 0) + 22, x = left(a.due) * dw + 4, L = x + w > dw * 15;
+      const w = [...a.short].reduce((s, c) => s + (c.charCodeAt(0) > 255 ? (dn ? 12 : 13) : (dn ? 7 : 8)), 0) + 22, x = left(a.due) * dw + 4, L = x + w > dw * 15;
       const s = L ? x + 14 - w : x; let k = ends.findIndex((e) => e.every(([p, q]) => s > q || s + w < p)); if (k < 0) { k = ends.length; ends.push([]); } ends[k].push([s, s + w]);
-      return mk(a, L ? 'l' : '', `top:${8 + k * 30}px;` + (L ? `right:${dw * 15 - x - 12}px` : `left:${x}px`));
+      return mk(a, L ? 'l' : '', `top:${(dn ? 5 : 8) + k * rh}px;` + (L ? `right:${dw * 15 - x - 12}px` : `left:${x}px`));
     }).join('');
-    return `<div class="tr"><div class="k">${M.t}</div><div class="ov">${r.filter((a) => left(a.due) < 0).map((a) => mk(a, '')).join('')}</div><div class="ds" data-css="min-height:${Math.max(1, ends.length) * 30 + 14}px">${days.map((t) => `<i class="${rest(t) ? 'r' : ''}"></i>`).join('')}${pos}</div></div>`;
+    return `<div class="tr"><div class="k">${M.t}</div><div class="ov">${r.filter((a) => left(a.due) < 0).map((a) => mk(a, '')).join('')}</div><div class="ds" data-css="min-height:${Math.max(1, ends.length) * rh + (dn ? 8 : 14)}px">${days.map((t) => `<i class="${rest(t) ? 'r' : ''}"></i>`).join('')}${pos}</div></div>`;
   }).join('');
   return `<section class="tc" data-css="--ov:${ov}px" aria-label="메뉴별 기한선"><div class="tr h"><div class="k">메뉴</div><div class="ov">기한 지남</div><div class="ds">${days.map((t, i) => `<span>${i === 0 ? '오늘' : i % step ? '' : `${new Date(t).getUTCMonth() + 1}/${new Date(t).getUTCDate()}`}</span>`).join('')}</div></div>${rows}</section>`;
 }
@@ -179,7 +180,7 @@ function vSub(s) {
   if (s.view === 'roles') return h + vRoles();
   if (s.view === 'tools') return h + vTools();
   if (s.view === 'prices' || s.view === 'designers') return h + lanes(urgent().filter((a) => a.sub === s.id)) + `<section class="lane" id="ref">${vRef(s.view)}</section>`;
-  if (s.view === 'daily') return h + `<div class="er"><button class="eb p" data-tab-go="today">오늘 일보 쓰기</button><button class="eb" data-tab-go="mine">내 기록</button>${boss() ? '<button class="eb" data-tab-go="admin">전체 현황</button>' : ''}</div>`;
+  if (s.view === 'daily') return h + `<ul class="subs">${DAILY.filter((d) => boss() || d[0] !== 'admin').map(([k, t, d]) => `<li class="tl"><div><h3>${t}</h3><p>${d}</p></div><button class="eb" data-tab-go="${k}">열기</button></li>`).join('')}</ul>`;
   if (tools.length) h += `<div class="er">${tools.map((t, i) => openTool(t, i ? '' : 'p')).join('')}</div>${tools.map((t) => (t.kind === 'pc' ? `<p class="en"><b>${esc(t.name)}</b> ${esc(t.note)}</p>` : '')).join('')}`;
   h += lanes(urgent().filter((a) => a.sub === s.id));
   if (s.view === 'stages') h += vStages();
@@ -188,6 +189,8 @@ function vSub(s) {
   if (s.f) h += `<section class="lane"><div class="lh"><h2>${s.s === 'p2' ? '2차' : '1차'} 제작 때 넣을 항목</h2><span class="s m">입력 화면은 아직 없습니다</span></div><ul class="flds">${s.f.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>`;
   return h;
 }
+// 업무 일보 화면 3개. 이름은 index.html의 #tabs와 같게 둔다
+const DAILY = [['admin', '직원 일보 확인', '직원이 낸 일보, 문제·요청, 안 낸 사람, 가입 승인'], ['today', '일보 쓰기', '오늘 내가 한 일을 프로젝트별로 적기'], ['mine', '내가 쓴 일보', '최근 14일 동안 내가 쓴 일보와 투입 시간']];
 // 이미 회사 DB에 있던 표(구매단가, 외주 설계자)는 여기서 바로 찾는다
 const REF = {
   prices: { q: { select: 'id,category,item,maker,model,spec,unit_price,unit,vendor,purchased_on,basis', order: 'category.asc,item.asc' }, hint: '품목, 메이커, 형번',
@@ -259,9 +262,12 @@ export function applyMode() { const m = mode(); if (m === 'light' || m === 'dark
 function menuHtml(all) {
   const cur = erpHash() ? SUB[page]?.m.id || (page.startsWith('stage-') ? 'home' : page) : '', u = D.loaded ? urgent() : [];
   const at = (id) => (erpHash() && page === id ? 'aria-current="page"' : '');
+  // 관리자는 일보 화면을 위쪽 탭 대신 여기서 연다. 직원은 위쪽 탭을 그대로 쓴다
+  const tab = erpHash() ? '' : $('#tabs button.on')?.dataset.tab || '';
+  const daily = !boss() ? '' : `<button data-tab-go="admin" title="직원 일보 확인">${ic('<path d="M6 4h12v16H6zM9 9h6M9 13h6M9 17h3"/>')}<span>업무 일보</span></button>${all || tab ? `<ul>${DAILY.map(([k, t]) => `<li><button data-tab-go="${k}" ${tab === k ? 'aria-current="page"' : ''}><span>${t}</span></button></li>`).join('')}</ul>` : ''}`;
   return `<nav class="en-nav" aria-label="업무 메뉴">${MENU.filter((m) => can(m.id)).map((m) => {
     const n = m.id === 'home' ? 0 : u.filter((a) => SUB[a.sub].m === m).length;
-    return `<a href="#e/${m.id}" ${at(m.id)}>${ic(m.ic)}<span>${m.id === 'home' ? '긴급 현황' : m.t}</span>${n ? `<span class="n" aria-label="긴급 ${n}건">${n}</span>` : ''}</a>${all || cur === m.id ? `<ul>${m.subs.map((s) => `<li><a href="#e/${s.id}" ${at(s.id)}><span>${s.t}</span>${s.s === 'p1' || s.s === 'p2' ? `<span class="dot">${s.s === 'p1' ? '1차' : '2차'}</span>` : ''}</a></li>`).join('')}</ul>` : ''}`;
+    return `<a href="#e/${m.id}" ${at(m.id)}>${ic(m.ic)}<span>${m.id === 'home' ? '긴급 현황' : m.t}</span>${n ? `<span class="n" aria-label="긴급 ${n}건">${n}</span>` : ''}</a>${all || cur === m.id ? `<ul>${m.subs.map((s) => `<li><a href="#e/${s.id}" ${at(s.id)}><span>${s.t}</span>${s.s === 'p1' || s.s === 'p2' ? `<span class="dot">${s.s === 'p1' ? '1차' : '2차'}</span>` : ''}</a></li>`).join('')}</ul>` : ''}${m.id === 'home' ? daily : ''}`;
   }).join('')}</nav><div class="set"><div class="s m">밝기</div><div class="eseg">${[['auto', '기기 설정'], ['light', '라이트'], ['dark', '다크']].map(([v, t]) => `<button data-mode="${v}" aria-pressed="${mode() === v}">${t}</button>`).join('')}</div></div>`;
 }
 export function nav() {
@@ -315,7 +321,7 @@ document.addEventListener('click', (e) => {
   if ('pv' in d) { preview = d.pv; const to = '#e/' + (d.pv ? 'home' : 'admin-role'); if (location.hash === to) draw(); else location.hash = to; } else if (d.p) detail(d.p);
   else if (d.done) setDone(d.done, true);
   else if (d.go) { const c = document.getElementById('c-' + d.go); if (c) { document.querySelectorAll('.hit').forEach((x) => x.classList.remove('hit')); c.classList.add('hit'); c.scrollIntoView({ block: 'center' }); } } else if ('all' in d) { sheetAll(); s.showModal(); } else if ('close' in d) s.close();
-  else if (d.mode) { try { localStorage.setItem('suseong-mode', d.mode); } catch { /* 저장 불가 */ } applyMode(); nav(); } else if (d.tabGo) $(`#tabs [data-tab=${d.tabGo}]`).click();
+  else if (d.mode) { try { localStorage.setItem('suseong-mode', d.mode); } catch { /* 저장 불가 */ } applyMode(); nav(); } else if (d.tabGo) { if (s.open) s.close(); $(`#tabs [data-tab=${d.tabGo}]`).click(); scrollTo(0, 0); }
   else if (d.ok) save(() => api.patch('profiles', eq('id', d.ok), { role: 'staff' }), '직원으로 승인했습니다. 역할을 고르세요.');
   else if (d.stop) save(() => api.patch('profiles', eq('id', d.stop), { role: 'pending' }), '사용을 중지했습니다. 승인 대기로 옮겼습니다.');
   else if (d.rdel) save(() => api.del('erp_roles', eq('id', d.rdel)), '역할을 지웠습니다.');

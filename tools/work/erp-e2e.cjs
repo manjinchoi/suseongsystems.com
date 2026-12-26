@@ -75,7 +75,7 @@ const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth - inne
     const a = await open(browser, srv.url, 'a', 1440, 900, false, 2);
     await a.getByRole('heading', { name: /3일 안에 끝낼 일 2건, 기한 지난 일 1건/ }).waitFor();
     check('관리자는 긴급 현황부터 열림', true);
-    check('기존 일보 메뉴 3개 유지', (await a.locator('#tabs button:visible').allInnerTexts()).join() === '오늘 일보,내 기록,전체 현황');
+    check('관리자는 일보 탭이 위에 없음', !(await a.locator('#tabs').isVisible()));
     check('관리자 메뉴 8개', await a.locator('#side .en-nav > a').count() === 8);
     await a.screenshot({ path: path.join(OUT, 'erp-pc.png') });
     const ids = await a.evaluate(async () => { const { MENU } = await import('/work/menu.js'); return MENU.flatMap((m) => [m.id, ...m.subs.map((s) => s.id)]); });
@@ -101,13 +101,17 @@ const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth - inne
     await a.locator('[data-pv=design]').click(); await a.getByText("'설계' 역할로 미리 보는 중").waitFor(); check('미리 보기에 금액 없음', !(await text(a)).includes('억') && await a.locator('#side .en-nav > a').count() === 3);
     await a.locator('[data-pv=""]').click(); await a.getByRole('heading', { name: '권한 관리' }).waitFor();
     await a.locator('#side [data-mode=dark]').click(); check('다크 고정', await a.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(15, 20, 25)');
-    await a.getByRole('button', { name: '오늘 일보' }).click(); await a.getByText('오늘 한 일 적기').waitFor(); check('업무 메뉴에서 일보로 이동', !(await a.url()).includes('#'));
+    await a.locator('#side').getByRole('button', { name: '업무 일보' }).click(); await a.getByRole('heading', { name: '직원 일보 확인' }).waitFor(); check('업무 메뉴에서 일보로 이동', !(await a.url()).includes('#'));
+    check('왼쪽 업무 일보 아래 3개', (await a.locator('#side .en-nav ul button').allInnerTexts()).join() === '직원 일보 확인,일보 쓰기,내가 쓴 일보');
+    await a.screenshot({ path: path.join(OUT, 'erp-daily-pc.png') });
+    await a.locator('#side [data-tab-go=mine]').click(); await a.getByRole('heading', { name: '내가 쓴 일보' }).waitFor();
+    await a.locator('#side [data-tab-go=today]').click(); await a.getByText('오늘 한 일 적기').waitFor(); check('현재 화면 표시', await a.locator('#side [aria-current]').innerText() === '일보 쓰기');
     await a.locator('#side a').first().click(); await a.locator('.ev h1').waitFor(); check('일보에서 업무 메뉴로 이동', true);
 
     // 같은 브라우저에서 사람을 바꿔도 앞사람 자료가 남지 않음
     await a.locator('#btn-logout').click(); await a.locator('#em').waitFor(); check('로그아웃하면 메뉴 사라짐', !(await a.locator('#side').isVisible()));
     log = []; await a.fill('#em', 'd@x.kr'); await a.fill('#pw', 'xxxxxx'); await a.getByRole('button', { name: '로그인' }).click(); await a.getByText('오늘 한 일 적기').waitFor();
-    check('직원은 오늘 일보부터 열림', true); await go(a, 'home'); check('앞사람 금액이 남지 않음', !(await text(a)).includes('억'));
+    check('직원은 일보부터 열리고 탭이 위에 있음', (await a.locator('#tabs button:visible').allInnerTexts()).join() === '일보 쓰기,내가 쓴 일보' && await a.locator('#side [data-tab-go]').count() === 0); await go(a, 'home'); check('앞사람 금액이 남지 않음', !(await text(a)).includes('억'));
     for (const id of ids) { await go(a, id); const x = await text(a); if (/12\.35억|1234500000|잔금 청구/.test(x)) problems.push('설계 역할에 금액 노출 ' + id); }
     check('설계 역할이 받은 자료에 금액 없음', !log.some(([, , x]) => x.includes(String(AMOUNT)))); await go(a, 'fin'); check('설계 역할에 정산 막힘', (await text(a)).includes('볼 수 없는 메뉴입니다'));
 
@@ -120,7 +124,17 @@ const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth - inne
       await go(p, 'home'); await p.waitForTimeout(200); await p.screenshot({ path: path.join(OUT, `erp-phone-${who}.png`) });
       await p.locator('#dock [data-all]').click(); check(who + ' 전체 메뉴', await p.locator('#sheet .en-nav > a').count() === menus); await p.screenshot({ path: path.join(OUT, `erp-all-${who}.png`) }); await p.keyboard.press('Escape');
       if (who === 'b') { await go(p, 'fin-bill'); check('경리는 금액 열람', (await text(p)).includes('12.35억') && (await text(p)).includes('잔금 청구')); await p.screenshot({ path: path.join(OUT, 'erp-fin.png') }); }
-      await p.getByRole('button', { name: '오늘 일보' }).click(); await p.getByText('오늘 한 일 적기').waitFor(); await p.screenshot({ path: path.join(OUT, `erp-daily-${who}.png`) });
+      await p.locator('#tabs [data-tab=today]').click(); await p.getByText('오늘 한 일 적기').waitFor(); await p.screenshot({ path: path.join(OUT, `erp-daily-${who}.png`) });
+    }
+    { // 관리자 폰: 전체 메뉴에서 일보로 가고, 일보 화면에서만 탭이 보임
+      const p = await open(browser, srv.url, 'a', 390, 844, false, 2); await p.locator('.ev h1').waitFor(); const before = await p.locator('#tabs').isVisible();
+      await p.locator('#dock [data-all]').click(); await p.locator('#sheet [data-tab-go=admin]').first().click(); await p.getByRole('heading', { name: '직원 일보 확인' }).waitFor();
+      check('관리자 폰에서 일보 열기', !before && await p.locator('#tabs').isVisible() && !(await p.locator('#sheet').isVisible()) && await wide(p) <= 0); await p.screenshot({ path: path.join(OUT, 'erp-daily-a.png') });
+      const f = (q, s) => q.locator(s).first().evaluate((e) => getComputedStyle(e).fontSize);
+      await a.locator('#btn-logout').click(); await a.fill('#em', 'a@x.kr'); await a.fill('#pw', 'xxxxxx'); await a.getByRole('button', { name: '로그인' }).click(); await a.locator('.ev h1').waitFor();
+      const small = await a.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11).length);
+      check('PC 제목 19px·11px 미만 글자 없음', await f(a, '.ev h1') === '19px' && small === 0);
+      await go(p, 'home'); check('폰 제목은 그대로 24px', await f(p, '.ev h1') === '24px');
     }
     for (const w of [360, 700, 900]) { const p = await open(browser, srv.url, 'a', w); await p.locator('.ev h1').waitFor(); for (const id of ids) { await go(p, id); if (await wide(p) > 0) problems.push(`가로 넘침 ${w} ${id}`); } }
     check('폭 360·700·900 전 화면', true);
