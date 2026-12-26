@@ -16,6 +16,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="erp.css">
 </head>
 <body>
 <header class="bar">
@@ -30,7 +31,10 @@
   <button data-tab="mine">내 기록</button>
   <button data-tab="admin" id="tab-admin" hidden>전체 현황</button>
 </nav>
+<aside id="side" hidden></aside>
 <main id="app"><p class="muted">불러오는 중…</p></main>
+<nav id="dock" aria-label="업무 메뉴" hidden></nav>
+<dialog id="sheet"></dialog>
 <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
 <script type="module" src="app.js"></script>
 </body>

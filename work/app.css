@@ -5,12 +5,15 @@
 :root{
   --surface:#f6f7f9;--raised:#fff;--ink:#16202b;--muted:#56626f;--line:#d5dbe2;
   --brand:#004099;--brand-deep:#002a66;--brand-soft:#e1e9f5;--accent:#e8a317;
-  --bad:#c62828;--bad-soft:#fdecea;--ok:#2e7d32;
+  --bad:#c62828;--bad-soft:#fdecea;--ok:#2e7d32;--on-brand:#fff;color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
-  :root{--surface:#0f1419;--raised:#18212b;--ink:#e7ecf1;--muted:#9aa7b4;--line:#2a3542;
-    --brand:#6f9fe3;--brand-deep:#6f9fe3;--brand-soft:#1c2a3a;--accent:#f0b43c;--bad:#ef6b6b;--bad-soft:#3a1f22;--ok:#6cc070}
+  :root:not([data-mode=light]){--surface:#0f1419;--raised:#18212b;--ink:#e7ecf1;--muted:#9aa7b4;--line:#2a3542;
+    --brand:#6f9fe3;--brand-deep:#12284a;--brand-soft:#1c2a3a;--accent:#f0b43c;--bad:#ef6b6b;--bad-soft:#3a1f22;--ok:#6cc070;--on-brand:#0b1620;color-scheme:dark}
 }
+/* 사용자가 밝기를 직접 고른 경우 (위 어두운 값과 같게 유지) */
+:root[data-mode=dark]{--surface:#0f1419;--raised:#18212b;--ink:#e7ecf1;--muted:#9aa7b4;--line:#2a3542;
+  --brand:#6f9fe3;--brand-deep:#12284a;--brand-soft:#1c2a3a;--accent:#f0b43c;--bad:#ef6b6b;--bad-soft:#3a1f22;--ok:#6cc070;--on-brand:#0b1620;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink);
@@ -45,7 +48,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{border:1px solid var(--line);background:var(--raised);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer}
-.chips button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.chips button.on{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
 
 .hours{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .hours output{font-size:24px;font-weight:700;min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
@@ -59,7 +62,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .check input{width:22px;height:22px;accent-color:var(--bad)}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:0 20px;border-radius:8px;border:0;
-  background:var(--brand);color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+  background:var(--brand);color:var(--on-brand);font-weight:700;font-size:16px;cursor:pointer}
 .btn.wide{width:100%;margin-top:18px}
 .btn.ghost{background:var(--raised);color:var(--brand);border:1px solid var(--brand)}
 .btn.danger{background:var(--raised);color:var(--bad);border:1px solid var(--bad)}
@@ -72,7 +75,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--raised);padding:8px 16px;min-height:40px;cursor:pointer}
-.seg button.on{background:var(--brand);color:#fff}
+.seg button.on{background:var(--brand);color:var(--on-brand)}
 
 .entry{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:1fr auto;gap:4px 12px}
 .entry:first-child{border-top:0}
