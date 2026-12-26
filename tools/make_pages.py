@@ -123,7 +123,7 @@ L = {
         nav=[('#about', '회사소개'), ('#business', '사업분야'), ('#process', '일하는 방식'), ('#references', '수행 실적'),
              ('#videos', '설계 영상'), ('#company', '오시는 길')],
         faq='자주 묻는 질문', cta='견적 의뢰', cta_long='견적 의뢰', menu='메뉴', home='홈',
-        privacy='개인정보처리방침',
+        privacy='개인정보처리방침', login='직원 로그인',
         lang_short='EN', lang_long='English', lang_aria='English page', lang_code='en',
         brand_aria='수성시스템스 홈', main_menu='주요 메뉴', foot_menu='하단 메뉴', crumbs_aria='현재 위치',
         foot=[('#about', '회사소개'), ('#business', '사업분야'), ('#process', '일하는 방식'), ('#references', '수행 실적'),
@@ -143,7 +143,7 @@ L = {
         nav=[('#about', 'About'), ('#business', 'Services'), ('#process', 'Process'), ('#references', 'Projects'),
              ('#videos', 'Films'), ('#company', 'Location')],
         faq='FAQ', cta='Request a quote', cta_long='Request a quote', menu='Menu', home='Home',
-        privacy='Privacy policy',
+        privacy='Privacy policy', login='Staff login',
         lang_short='KO', lang_long='한국어', lang_aria='한국어 페이지', lang_code='ko',
         brand_aria='Suseong Systems home', main_menu='Main menu', foot_menu='Footer menu', crumbs_aria='You are here',
         foot=[('#about', 'About'), ('#business', 'Services'), ('#process', 'Process'), ('#references', 'Projects'),
@@ -277,7 +277,7 @@ def footer(lang, dwg_no):
     l, d = L[lang], DATA[lang]
     root = l['root']
     nav = ''.join(f'<a href="{root}{h}">{t}</a>' for h, t in l['foot'][:-1]) + f'<a href="{root}faq/">{l["faq"]}</a>' + \
-        f'<a href="{root}{l["foot"][-1][0]}">{l["foot"][-1][1]}</a>' + f'<a class="pp" href="{root}privacy/">{l["privacy"]}</a>'
+        f'<a href="{root}{l["foot"][-1][0]}">{l["foot"][-1][1]}</a>' + f'<a class="pp" href="{root}privacy/">{l["privacy"]}</a><a href="/work/" rel="nofollow">{l["login"]}</a>'
     tb = re.sub(r'(<dt>DWG NO\. · REV\.</dt><dd class="mono">)[^<]*(</dd>)', rf'\g<1>{dwg_no}\g<2>', d['tblock'])
     tb = re.sub(r'(<dt>DATE</dt><dd class="mono">)[^<]*(</dd>)', rf'\g<1>{DATE}\g<2>', tb)
     if dwg_no not in tb:
